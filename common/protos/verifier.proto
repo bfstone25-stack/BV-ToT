@@ -1,0 +1,79 @@
+syntax = "proto3";
+
+package verifier;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.FileOptions {
+    string python_package = 51234;
+}
+
+option (python_package) = "common.protos";
+
+// =====================
+// GPU Worker Service
+// =====================
+service VerifierService {
+
+  // Health check
+  rpc Ping (PingRequest) returns (PingResponse);
+
+  // GPU diagnostics
+  rpc GetGPUInfo (GPUInfoRequest) returns (GPUInfoResponse);
+
+  // Text inference (LLM / BV-ToT node execution)
+  rpc RunInference (InferenceRequest) returns (InferenceResponse);
+
+  // Visual verification (your original functionality)
+  rpc VerifyVisual (VisualRequest) returns (VerificationResponse);
+}
+
+// ==============
+// Health check
+// ==============
+message PingRequest {
+  string msg = 1;
+}
+
+message PingResponse {
+  string msg = 1;
+}
+
+// ==================
+// GPU info structure
+// ==================
+message GPUInfoRequest {}
+
+message GPUInfoResponse {
+  string gpu_name = 1;
+  string cuda_version = 2;
+  uint32 vram_total = 3;
+  uint32 vram_free = 4;
+  float temperature = 5;
+  float utilization = 6;
+}
+
+// ====================
+// Inference interface
+// ====================
+message InferenceRequest {
+  string prompt = 1;
+}
+
+message InferenceResponse {
+  string text = 1;
+}
+
+// =============================
+// Your original visual verifier
+// =============================
+message VisualRequest {
+  string image_id = 1;
+  string hypothesis = 2;
+}
+
+message VerificationResponse {
+  bool is_valid = 1;
+  float confidence = 2;
+  string feedback = 3;
+}

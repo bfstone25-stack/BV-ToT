@@ -1,0 +1,81 @@
+version: "3.8"
+
+services:
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    volumes:
+      - ./minio-data:/data
+  minio-setup:
+    image: minio/mc
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      echo 'Waiting for MinIO to start...' &&
+      until (mc alias set local http://minio:9000 minioadmin minioadmin) do
+        echo 'MinIO not ready yet...'
+        sleep 2
+      done &&
+      echo 'MinIO is ready. Creating bucket...' &&
+      mc mb -p local/bvtot-lake || true
+      "    
+
+  redis:
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+
+  worker-node:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: ["gpu"]
+    environment:
+      - GPU_WORKER_TARGET=0.0.0.0:50051
+      - S3_ENDPOINT=http://minio:9000
+      - S3_BUCKET=bvtot-lake
+      - S3_ACCESS_KEY=minioadmin
+      - S3_SECRET_KEY=minioadmin
+    ports:
+      - "50051:50051"
+    volumes:
+      - ~/.cache/huggingface:/root/.cache/huggingface
+      - /home/frankstone/Pictures:/images
+
+
+  gateway-node:
+    build:
+      context: ..
+      dockerfile: gateway/Dockerfile
+    environment:
+      - GPU_WORKER_TARGET=worker-node:50051
+      - REDIS_URL=redis://redis:6379/0
+      - S3_ENDPOINT=http://minio:9000
+    depends_on:
+      - worker-node
+      - redis
+      - minio
+    ports:
+      - "8000:8000"
+
+  spark-worker:
+    build:
+      context: ..
+      dockerfile: data_ops/Dockerfile
+    environment:
+      - S3_ENDPOINT=http://minio:9000
+    depends_on:
+      - minio

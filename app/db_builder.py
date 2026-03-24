@@ -18,7 +18,7 @@ from neo4j import GraphDatabase, basic_auth
 import chromadb
 from sentence_transformers import SentenceTransformer
 
-from common.config import settings
+from ..common.config import settings
 
 
 

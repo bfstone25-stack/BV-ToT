@@ -4,7 +4,7 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-
+# 树推理验证初始化
 class ThoughtStep(BaseModel):
     """A single reasoning step in a tree-of-thoughts branch."""
 
@@ -15,7 +15,7 @@ class ThoughtStep(BaseModel):
         description="Aggregated verification score for this step.",
     )
 
-
+# 状态初始化
 class SearchState(BaseModel):
     """Shared reasoning state flowing through LangGraph."""
 
@@ -35,7 +35,7 @@ class SearchState(BaseModel):
         description="Final answer if already decided.",
     )
 
-
+# 答案（响应）返回初始化
 class ReasoningResponse(BaseModel):
     """HTTP response model returned by the gateway /reason endpoint."""
 

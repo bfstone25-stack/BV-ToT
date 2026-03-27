@@ -1,7 +1,13 @@
+// syntax = "proto3"：用最新版 protobuf 语法
+// package verifier：给这个接口起个包名，防止重名
+
 syntax = "proto3";
 
 package verifier;
 
+
+
+// 把生成的代码放到 common.protos 这个包里面
 import "google/protobuf/descriptor.proto";
 
 extend google.protobuf.FileOptions {
@@ -10,8 +16,11 @@ extend google.protobuf.FileOptions {
 
 option (python_package) = "common.protos";
 
+
+
 // =====================
 // GPU Worker Service
+// 服务定义,定义4个接口服务
 // =====================
 service VerifierService {
 
@@ -30,6 +39,7 @@ service VerifierService {
 
 // ==============
 // Health check
+// 用 message 定义数据结构,发一个字符串，回一个字符串。
 // ==============
 message PingRequest {
   string msg = 1;
@@ -41,6 +51,7 @@ message PingResponse {
 
 // ==================
 // GPU info structure
+// 不用传参数，直接返回 GPU 信息。
 // ==================
 message GPUInfoRequest {}
 
@@ -55,6 +66,7 @@ message GPUInfoResponse {
 
 // ====================
 // Inference interface
+// 输入提示词 → 返回文本。
 // ====================
 message InferenceRequest {
   string prompt = 1;
@@ -64,8 +76,10 @@ message InferenceResponse {
   string text = 1;
 }
 
+
 // =============================
 // Your original visual verifier
+// 输入：图片 ID,要验证的文本假设  输出：是否验证通过,置信度,模型返回的原始文字
 // =============================
 message VisualRequest {
   string image_id = 1;

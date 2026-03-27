@@ -4,12 +4,9 @@ import grpc
 import logging
 from common.protos import verifier_pb2 as verifier__pb2
 from worker.inference.model_loader import InferenceEngine
-#客户端存根 (Stub) - 客户端调用用
-# 服务端基类 (Servicer) - 服务端继承实现
-# 注册函数 - 注册服务到 gRPC 服务器
-# 静态客户端类 - 便捷的静态调用方法
 
 logger = logging.getLogger(__name__)
+
 class VerifierServiceStub(object):
     """=====================
     GPU Worker Service
@@ -40,7 +37,17 @@ class VerifierServiceStub(object):
         self.VerifyVisual = channel.unary_unary(
                 '/verifier.VerifierService/VerifyVisual',
                 request_serializer=verifier__pb2.VisualRequest.SerializeToString,
-                response_deserializer=verifier__pb2.VerificationResponse.FromString,
+                response_deserializer=verifier__pb2.VisualResponse.FromString,
+                )
+        self.VerifyTextVisionCoverage = channel.unary_unary(
+                '/verifier.VerifierService/VerifyTextVisionCoverage',
+                request_serializer=verifier__pb2.TextVisionRequest.SerializeToString,
+                response_deserializer=verifier__pb2.TextVisionResponse.FromString,
+                )
+        self.VerifyLogicalConsistency = channel.unary_unary(
+                '/verifier.VerifierService/VerifyLogicalConsistency',
+                request_serializer=verifier__pb2.LogicalConsistencyRequest.SerializeToString,
+                response_deserializer=verifier__pb2.LogicalConsistencyResponse.FromString,
                 )
 
 
@@ -72,7 +79,21 @@ class VerifierServiceServicer(object):
         raise NotImplementedError('Method not implemented!')
 
     def VerifyVisual(self, request, context):
-        """Visual verification (your original functionality)
+        """Visual verification (Vv)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def VerifyTextVisionCoverage(self, request, context):
+        """Text→Vision coverage check (Vt)
+        """
+        context.set_code(grpc.StatusCode.UNIMPLEMENTED)
+        context.set_details('Method not implemented!')
+        raise NotImplementedError('Method not implemented!')
+
+    def VerifyLogicalConsistency(self, request, context):
+        """Logical consistency check (Vl)
         """
         context.set_code(grpc.StatusCode.UNIMPLEMENTED)
         context.set_details('Method not implemented!')
@@ -99,7 +120,17 @@ def add_VerifierServiceServicer_to_server(servicer, server):
             'VerifyVisual': grpc.unary_unary_rpc_method_handler(
                     servicer.VerifyVisual,
                     request_deserializer=verifier__pb2.VisualRequest.FromString,
-                    response_serializer=verifier__pb2.VerificationResponse.SerializeToString,
+                    response_serializer=verifier__pb2.VisualResponse.SerializeToString,
+            ),
+            'VerifyTextVisionCoverage': grpc.unary_unary_rpc_method_handler(
+                    servicer.VerifyTextVisionCoverage,
+                    request_deserializer=verifier__pb2.TextVisionRequest.FromString,
+                    response_serializer=verifier__pb2.TextVisionResponse.SerializeToString,
+            ),
+            'VerifyLogicalConsistency': grpc.unary_unary_rpc_method_handler(
+                    servicer.VerifyLogicalConsistency,
+                    request_deserializer=verifier__pb2.LogicalConsistencyRequest.FromString,
+                    response_serializer=verifier__pb2.LogicalConsistencyResponse.SerializeToString,
             ),
     }
     generic_handler = grpc.method_handlers_generic_handler(
@@ -113,6 +144,7 @@ class VerifierService(object):
     GPU Worker Service
     =====================
     """
+
     @staticmethod
     def Ping(request,
             target,
@@ -147,25 +179,8 @@ class VerifierService(object):
             options, channel_credentials,
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
 
-    @staticmethod
-    def RunInference(request,
-            target,
-            options=(),
-            channel_credentials=None,
-            call_credentials=None,
-            insecure=False,
-            compression=None,
-            wait_for_ready=None,
-            timeout=None,
-            metadata=None):
-        return grpc.experimental.unary_unary(request, target, '/verifier.VerifierService/RunInference',
-            verifier__pb2.InferenceRequest.SerializeToString,
-            verifier__pb2.InferenceResponse.FromString,
-            options, channel_credentials,
-            insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
-
-
-    def VerifyVisual(self,request, context):
+    #看图回答问题
+    def RunInference(self,request,context):
         logger.info("GPU VerifyVisual request: %s", request.image_id)
         engine = InferenceEngine()
         try:
@@ -174,10 +189,30 @@ class VerifierService(object):
                 hypothesis=request.hypothesis
                 )
         except Exception as exc:
+                logger.error("Inference failed: %s", exc, exc_info=True)
+                context.set_details(str(exc))
+                context.set_code(grpc.StatusCode.INTERNAL)
+                return verifier__pb2.InferenceResponse(
+                text="ERROR"
+                )
+        return verifier__pb2.InferenceResponse(
+                text=generated,
+        )
+
+#答案是否有图片支持
+    def VerifyVisual(self,request,context):
+        logger.info("GPU VerifyVisual request: %s", request.image_id)
+        engine = InferenceEngine()
+        try:
+                generated = engine._verify_vision(
+                image_path=request.image_id,
+                hypothesis=request.hypothesis
+                )
+        except Exception as exc:
                 logger.error("Visual inference failed: %s", exc, exc_info=True)
                 context.set_details(str(exc))
                 context.set_code(grpc.StatusCode.INTERNAL)
-                return verifier__pb2.VerificationResponse(
+                return verifier__pb2.VisualResponse(
                 is_valid=False,
                 confidence=0.0,
                 feedback="Error during visual inference."
@@ -187,9 +222,67 @@ class VerifierService(object):
         is_valid = ("yes" in text and "no" not in text)
         confidence = 0.9 if is_valid else 0.2
 
-        return verifier__pb2.VerificationResponse(
+        return verifier__pb2.VisualResponse(
                 is_valid=is_valid,
                 confidence=confidence,
                 feedback=generated,
-        )   
+        )
 
+#答案里的实体是否可以在图片里找到
+    def VerifyTextVisionCoverage(self, request, context):
+        logger.info("GPU VerifyVisual request: %s", request.image_id)
+        engine = InferenceEngine()
+        try:
+                generated = engine._verify_text_vision(
+                image_path=request.image_id,
+                text=request.text
+                )
+        except Exception as exc:
+                logger.error("Visual inference failed: %s", exc, exc_info=True)
+                context.set_details(str(exc))
+                context.set_code(grpc.StatusCode.INTERNAL)
+                return verifier__pb2.TextVisionResponse(
+                is_valid=False,
+                confidence=0.0,
+                feedback="Error during visual inference."
+                )
+        #计算覆盖率
+        coverage_line = [line for line in generated.split("\n") if "Coverage:" in line][0]
+        coverage = float(coverage_line.split(":")[1].strip())
+        is_consistent = (coverage > 0.5)
+        confidence = 0.9 if is_consistent else 0.2
+
+        return verifier__pb2.TextVisionResponse(
+                is_valid=is_consistent,
+                confidence=confidence,
+                feedback=generated,
+        )
+
+
+#前后回答的一致性
+    def VerifyLogicalConsistency(self, request, context):
+        logger.info(f"Vl Logic Check: context='{request.context}' → hypothesis='{request.hypothesis}'")
+        engine = InferenceEngine()
+        try:
+            generated = engine._verify_logic(
+                context=request.context,
+                hypothesis=request.hypothesis
+            )
+        except Exception as exc:
+            logger.error(f"Vt error: {exc}")
+            return verifier__pb2.LogicalConsistencyResponse(
+                is_consistent=0.0,
+                confidence=0.0,
+                reason="No entities to verify",
+            )
+
+        #计算一致性得分
+        text = generated.lower()
+        is_consistent = ("Consistent" in text and "Contradiction" not in text)
+        confidence = 0.9 if is_consistent else 0.2
+
+        return verifier__pb2.LogicalConsistencyResponse(
+                is_consistent=is_consistent,
+                confidence=confidence,
+                reason=generated,
+        )

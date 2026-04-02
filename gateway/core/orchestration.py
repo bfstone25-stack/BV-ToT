@@ -26,19 +26,29 @@ class BVToTOrchestrator:
     这里我们演示对 GPU 工作器的一次调用，并将其反馈包装为一步推理链。"""
     def __init__(self) -> None:
         self._gpu_client = GPUClusterClient()#管理分布式 GPU 资源的高级客户端
+        self.max_depth = 3          # 最多思考 3 步
+        self.beam_size = 2          # 每轮保留 2 个最优分支
+        self.threshold = 0.1        # 验证最低分数
+        self.num_candidates = 8     # 每步生成 K=8 个候选思维
+        self.alpha = 0.3  # Vision→Text 验证权重
+        self.beta = 0.3  # Text→Vision 验证权重
+        self.gamma = 0.2  # 生成概率 logP 权重
+        self.delta = 0.2  # 逻辑一致性验证权重
 
     async def _run_single_step(self, state: SearchState, branch: List[ThoughtStep], prompt: str):
         # 生成
-        resp = await self._gpu_client.inference(
-            image_id=state.image_id,
-            hypothesis=prompt
-        )
-        hypothesis = resp.content.strip()
+        resp = await self._gpu_client.inference(image_id=state.image_id, prompt=prompt)
+        hypothesis = resp.text.strip()
 
         # 三大验证
         vv = await self._gpu_client.verify_visual(image_id=state.image_id, hypothesis=hypothesis)
         vt = await self._gpu_client.verify_textvisioncoverage(image_id=state.image_id, text=hypothesis)
-        vl = await self._gpu_client.verify_logical_consistency(history=[s.content for s in branch],
+        history_list = [s.content for s in branch]
+        if history_list:
+            history_str = "\n".join(history_list)  # 用换行连接
+        else:
+            history_str = ""  # 空字符串
+        vl = await self._gpu_client.verify_logical_consistency(history=history_str,
                                                                hypothesis=hypothesis)
 
         if not vv or not vt or not vl:
@@ -59,6 +69,8 @@ class BVToTOrchestrator:
         """
         🔥 自迭代主函数：自己推理、自己推进、自己结束
         """
+        if not state.active_branches:
+            state.active_branches = [[]]  # 一条空路径，代表推理起点
         # ============================
         # 终止条件：达到最大深度 → 输出答案
         # ============================
@@ -101,19 +113,15 @@ class BVToTOrchestrator:
 
     def _build_prompt(self, question: str, branch: List[ThoughtStep]) -> str:
         """
-        🔥 最关键：拼接 问题 + 推理链
+        最关键：拼接 问题 + 推理链
         """
         # 把整条推理链转成文字
         reasoning = "\n".join([f"{i + 1}. {s.content}" for i, s in enumerate(branch)])
-
-        prompt = f"""
-    请根据图片信息，一步步推理回答问题。
-    
-    问题：{question}
-    
-    已有的推理过程：
-    {reasoning if reasoning else "开始推理"}
-    
-    请继续下一步思考：
-    """
+        prompt =(
+            "USER: <image>\n"
+            "Please reason step by step to answer the question based on the information in the image."
+            f"question: {question}"
+            f"Existing reasoning process:{reasoning if reasoning else 'Please reason step by step'}"
+            f"Please proceed to the next step of reasoning.\nASSISTANT:"
+        )
         return prompt

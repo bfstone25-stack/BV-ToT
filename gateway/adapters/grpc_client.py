@@ -18,7 +18,7 @@ class GPUClusterClient:
         self._target = settings.GPU_WORKER_TARGET
 
     #图片问答推理
-    async def inference(self, image_id: str, hypothesis: str) -> Optional[object]:
+    async def inference(self, image_id: str, prompt: str) -> Optional[object]:
         """Call the VerifyVisual RPC on the worker.
 
         Returns the raw protobuf response on success, or None on any
@@ -40,10 +40,10 @@ class GPUClusterClient:
             #构建请求
             request = verifier_pb2.InferenceRequest(
                 image_id=image_id,
-                hypothesis=hypothesis,
+                prompt=prompt,
             )
             try:
-                return await stub.InferenceResponse(request, timeout=500.0)#以客户端发送请求返回视觉验证文本的结果
+                return await stub.RunInference(request, timeout=500.0)#以客户端发送请求返回视觉验证文本的结果
             except grpc.aio.AioRpcError as exc:
                 logger.error("VerifyVisual RPC failed: %s", exc, exc_info=True)
                 return None
@@ -111,6 +111,38 @@ class GPUClusterClient:
             )
             try:
                 return await stub.VerifyTextVisionCoverage(request, timeout=500.0)#以客户端发送请求返回视觉验证文本的结果
+            except grpc.aio.AioRpcError as exc:
+                logger.error("VerifyVisual RPC failed: %s", exc, exc_info=True)
+                return None
+
+
+    #验证一致性
+    async def verify_logical_consistency(self, history: str, hypothesis: str) -> Optional[object]:
+        """Call the VerifyVisual RPC on the worker.
+
+        Returns the raw protobuf response on success, or None on any
+        gRPC error or if the protobuf stubs are missing.
+        """
+        """在工作节点上调用 VerifyVisual RPC。
+        成功时返回原始 protobuf 响应，如果出现任何 gRPC 错误或缺少 protobuf stub，则返回 None。"""
+        try:
+            from common.protos import verifier_pb2, verifier_pb2_grpc  # type: ignore
+        except ImportError:
+            logger.error(
+                "Failed to import verifier_pb2 / verifier_pb2_grpc. "
+                "Run protoc for common/protos/verifier.proto first.",
+            )
+            return None
+
+        async with grpc.aio.insecure_channel(self._target) as channel:
+            stub = verifier_pb2_grpc.VerifierServiceStub(channel) #初始化客户端服务端服务
+            #构建请求
+            request = verifier_pb2.LogicalConsistencyRequest(
+                context=history,
+                hypothesis=hypothesis,
+            )
+            try:
+                return await stub.VerifyLogicalConsistency(request, timeout=500.0)#以客户端发送请求返回视觉验证文本的结果
             except grpc.aio.AioRpcError as exc:
                 logger.error("VerifyVisual RPC failed: %s", exc, exc_info=True)
                 return None

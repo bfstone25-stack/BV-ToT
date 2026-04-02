@@ -10,14 +10,6 @@ class BVToTEngine:
     def __init__(self) -> None:
         self._planner = BVToTOrchestrator()# 创建计划器/协调器，推理。初始化一个推理树（执行推理）
         self._graph = self._build_graph()# 返回编译好的构建状态图实例（构建图）
-        self.max_depth = 3          # 最多思考 3 步
-        self.beam_size = 2          # 每轮保留 2 个最优分支
-        self.threshold = 0.5        # 验证最低分数
-        self.num_candidates = 8     # 每步生成 K=8 个候选思维
-        self.alpha = 0.3  # Vision→Text 验证权重
-        self.beta = 0.3  # Text→Vision 验证权重
-        self.gamma = 0.2  # 生成概率 logP 权重
-        self.delta = 0.2  # 逻辑一致性验证权重
     #单节点结构
     def _build_graph(self):
         graph = StateGraph(SearchState)# 创建langgraph状态图，使用SearchState作为状态类型：dict类型
@@ -36,8 +28,7 @@ class BVToTEngine:
     #     }
     #调用planner执行多步推理
     async def _node_reason(self, state: SearchState) -> dict:
-        updated = await self._planner.run_single_step(state)  # 执行单步推理生成8个答案
-        updated = await self._planner.run_multiple_step(updated)#执行多步推理
+        updated = await self._planner.run_multiple_step(state)#执行多步推理
         return {
             "current_depth": updated.current_depth,
             "active_branches": updated.active_branches,

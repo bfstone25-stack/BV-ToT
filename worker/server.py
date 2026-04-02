@@ -79,8 +79,8 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
         logger.info("GPU VerifyVisual request: %s", request.image_id)
         try:
                 generated = self.inferenceengine.predict(
-                image_path=request.image_id,
-                hypothesis=request.hypothesis
+                image_id=request.image_id,
+                prompt=request.prompt
                 )
         except Exception as exc:
                 logger.error("Inference failed: %s", exc, exc_info=True)

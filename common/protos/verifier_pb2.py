@@ -15,7 +15,7 @@ _sym_db = _symbol_database.Default()
 from google.protobuf import descriptor_pb2 as google_dot_protobuf_dot_descriptor__pb2
 
 
-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0everifier.proto\x12\x08verifier\x1a google/protobuf/descriptor.proto\"\x1a\n\x0bPingRequest\x12\x0b\n\x03msg\x18\x01 \x01(\t\"\x1b\n\x0cPingResponse\x12\x0b\n\x03msg\x18\x01 \x01(\t\"\x10\n\x0eGPUInfoRequest\"\x8a\x01\n\x0fGPUInfoResponse\x12\x10\n\x08gpu_name\x18\x01 \x01(\t\x12\x14\n\x0c\x63uda_version\x18\x02 \x01(\t\x12\x12\n\nvram_total\x18\x03 \x01(\r\x12\x11\n\tvram_free\x18\x04 \x01(\r\x12\x13\n\x0btemperature\x18\x05 \x01(\x02\x12\x13\n\x0butilization\x18\x06 \x01(\x02\"\"\n\x10InferenceRequest\x12\x0e\n\x06prompt\x18\x01 \x01(\t\"!\n\x11InferenceResponse\x12\x0c\n\x04text\x18\x01 \x01(\t\"5\n\rVisualRequest\x12\x10\n\x08image_id\x18\x01 \x01(\t\x12\x12\n\nhypothesis\x18\x02 \x01(\t\"H\n\x0eVisualResponse\x12\x10\n\x08is_valid\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x10\n\x08\x66\x65\x65\x64\x62\x61\x63k\x18\x03 \x01(\t\"3\n\x11TextVisionRequest\x12\x10\n\x08image_id\x18\x01 \x01(\t\x12\x0c\n\x04text\x18\x02 \x01(\t\"L\n\x12TextVisionResponse\x12\x10\n\x08is_valid\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x10\n\x08\x66\x65\x65\x64\x62\x61\x63k\x18\x03 \x01(\t\"@\n\x19LogicalConsistencyRequest\x12\x0f\n\x07\x63ontext\x18\x01 \x01(\t\x12\x12\n\nhypothesis\x18\x02 \x01(\t\"W\n\x1aLogicalConsistencyResponse\x12\x15\n\ris_consistent\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x0e\n\x06reason\x18\x03 \x01(\t2\xd5\x03\n\x0fVerifierService\x12\x35\n\x04Ping\x12\x15.verifier.PingRequest\x1a\x16.verifier.PingResponse\x12\x41\n\nGetGPUInfo\x12\x18.verifier.GPUInfoRequest\x1a\x19.verifier.GPUInfoResponse\x12G\n\x0cRunInference\x12\x1a.verifier.InferenceRequest\x1a\x1b.verifier.InferenceResponse\x12\x41\n\x0cVerifyVisual\x12\x17.verifier.VisualRequest\x1a\x18.verifier.VisualResponse\x12U\n\x18VerifyTextVisionCoverage\x12\x1b.verifier.TextVisionRequest\x1a\x1c.verifier.TextVisionResponse\x12\x65\n\x18VerifyLogicalConsistency\x12#.verifier.LogicalConsistencyRequest\x1a$.verifier.LogicalConsistencyResponse:6\n\x0epython_package\x12\x1c.google.protobuf.FileOptions\x18\xa2\x90\x03 \x01(\tB\x11\x92\x82\x19\rcommon.protosb\x06proto3')
+DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x0everifier.proto\x12\x08verifier\x1a google/protobuf/descriptor.proto\"\x1a\n\x0bPingRequest\x12\x0b\n\x03msg\x18\x01 \x01(\t\"\x1b\n\x0cPingResponse\x12\x0b\n\x03msg\x18\x01 \x01(\t\"\x10\n\x0eGPUInfoRequest\"\x8a\x01\n\x0fGPUInfoResponse\x12\x10\n\x08gpu_name\x18\x01 \x01(\t\x12\x14\n\x0c\x63uda_version\x18\x02 \x01(\t\x12\x12\n\nvram_total\x18\x03 \x01(\r\x12\x11\n\tvram_free\x18\x04 \x01(\r\x12\x13\n\x0btemperature\x18\x05 \x01(\x02\x12\x13\n\x0butilization\x18\x06 \x01(\x02\"4\n\x10InferenceRequest\x12\x10\n\x08image_id\x18\x01 \x01(\t\x12\x0e\n\x06prompt\x18\x02 \x01(\t\"!\n\x11InferenceResponse\x12\x0c\n\x04text\x18\x01 \x01(\t\"5\n\rVisualRequest\x12\x10\n\x08image_id\x18\x01 \x01(\t\x12\x12\n\nhypothesis\x18\x02 \x01(\t\"H\n\x0eVisualResponse\x12\x10\n\x08is_valid\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x10\n\x08\x66\x65\x65\x64\x62\x61\x63k\x18\x03 \x01(\t\"3\n\x11TextVisionRequest\x12\x10\n\x08image_id\x18\x01 \x01(\t\x12\x0c\n\x04text\x18\x02 \x01(\t\"L\n\x12TextVisionResponse\x12\x10\n\x08is_valid\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x10\n\x08\x66\x65\x65\x64\x62\x61\x63k\x18\x03 \x01(\t\"@\n\x19LogicalConsistencyRequest\x12\x0f\n\x07\x63ontext\x18\x01 \x01(\t\x12\x12\n\nhypothesis\x18\x02 \x01(\t\"W\n\x1aLogicalConsistencyResponse\x12\x15\n\ris_consistent\x18\x01 \x01(\x08\x12\x12\n\nconfidence\x18\x02 \x01(\x02\x12\x0e\n\x06reason\x18\x03 \x01(\t2\xd5\x03\n\x0fVerifierService\x12\x35\n\x04Ping\x12\x15.verifier.PingRequest\x1a\x16.verifier.PingResponse\x12\x41\n\nGetGPUInfo\x12\x18.verifier.GPUInfoRequest\x1a\x19.verifier.GPUInfoResponse\x12G\n\x0cRunInference\x12\x1a.verifier.InferenceRequest\x1a\x1b.verifier.InferenceResponse\x12\x41\n\x0cVerifyVisual\x12\x17.verifier.VisualRequest\x1a\x18.verifier.VisualResponse\x12U\n\x18VerifyTextVisionCoverage\x12\x1b.verifier.TextVisionRequest\x1a\x1c.verifier.TextVisionResponse\x12\x65\n\x18VerifyLogicalConsistency\x12#.verifier.LogicalConsistencyRequest\x1a$.verifier.LogicalConsistencyResponse:6\n\x0epython_package\x12\x1c.google.protobuf.FileOptions\x18\xa2\x90\x03 \x01(\tB\x11\x92\x82\x19\rcommon.protosb\x06proto3')
 
 _globals = globals()
 _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
@@ -32,21 +32,21 @@ if _descriptor._USE_C_DESCRIPTORS == False:
   _globals['_GPUINFORESPONSE']._serialized_start=138
   _globals['_GPUINFORESPONSE']._serialized_end=276
   _globals['_INFERENCEREQUEST']._serialized_start=278
-  _globals['_INFERENCEREQUEST']._serialized_end=312
-  _globals['_INFERENCERESPONSE']._serialized_start=314
-  _globals['_INFERENCERESPONSE']._serialized_end=347
-  _globals['_VISUALREQUEST']._serialized_start=349
-  _globals['_VISUALREQUEST']._serialized_end=402
-  _globals['_VISUALRESPONSE']._serialized_start=404
-  _globals['_VISUALRESPONSE']._serialized_end=476
-  _globals['_TEXTVISIONREQUEST']._serialized_start=478
-  _globals['_TEXTVISIONREQUEST']._serialized_end=529
-  _globals['_TEXTVISIONRESPONSE']._serialized_start=531
-  _globals['_TEXTVISIONRESPONSE']._serialized_end=607
-  _globals['_LOGICALCONSISTENCYREQUEST']._serialized_start=609
-  _globals['_LOGICALCONSISTENCYREQUEST']._serialized_end=673
-  _globals['_LOGICALCONSISTENCYRESPONSE']._serialized_start=675
-  _globals['_LOGICALCONSISTENCYRESPONSE']._serialized_end=762
-  _globals['_VERIFIERSERVICE']._serialized_start=765
-  _globals['_VERIFIERSERVICE']._serialized_end=1234
+  _globals['_INFERENCEREQUEST']._serialized_end=330
+  _globals['_INFERENCERESPONSE']._serialized_start=332
+  _globals['_INFERENCERESPONSE']._serialized_end=365
+  _globals['_VISUALREQUEST']._serialized_start=367
+  _globals['_VISUALREQUEST']._serialized_end=420
+  _globals['_VISUALRESPONSE']._serialized_start=422
+  _globals['_VISUALRESPONSE']._serialized_end=494
+  _globals['_TEXTVISIONREQUEST']._serialized_start=496
+  _globals['_TEXTVISIONREQUEST']._serialized_end=547
+  _globals['_TEXTVISIONRESPONSE']._serialized_start=549
+  _globals['_TEXTVISIONRESPONSE']._serialized_end=625
+  _globals['_LOGICALCONSISTENCYREQUEST']._serialized_start=627
+  _globals['_LOGICALCONSISTENCYREQUEST']._serialized_end=691
+  _globals['_LOGICALCONSISTENCYRESPONSE']._serialized_start=693
+  _globals['_LOGICALCONSISTENCYRESPONSE']._serialized_end=780
+  _globals['_VERIFIERSERVICE']._serialized_start=783
+  _globals['_VERIFIERSERVICE']._serialized_end=1252
 # @@protoc_insertion_point(module_scope)

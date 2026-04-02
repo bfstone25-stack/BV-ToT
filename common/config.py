@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     """Global configuration shared by all microservices.
 
     Values are typically injected via environment variables so that
-    the same container image can run in local docker-compose or in
+    the same container images can run in local docker-compose or in
     a Kubernetes cluster without code changes.
     """
     # APP名称

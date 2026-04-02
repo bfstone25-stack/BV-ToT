@@ -1,13 +1,7 @@
-// syntax = "proto3"：用最新版 protobuf 语法
-// package verifier：给这个接口起个包名，防止重名
-
 syntax = "proto3";
 
 package verifier;
 
-
-
-// 把生成的代码放到 common.protos 这个包里面
 import "google/protobuf/descriptor.proto";
 
 extend google.protobuf.FileOptions {
@@ -16,11 +10,8 @@ extend google.protobuf.FileOptions {
 
 option (python_package) = "common.protos";
 
-
-
 // =====================
 // GPU Worker Service
-// 服务定义,定义4个接口服务
 // =====================
 service VerifierService {
 
@@ -33,13 +24,18 @@ service VerifierService {
   // Text inference (LLM / BV-ToT node execution)
   rpc RunInference (InferenceRequest) returns (InferenceResponse);
 
-  // Visual verification (your original functionality)
-  rpc VerifyVisual (VisualRequest) returns (VerificationResponse);
+  // Visual verification (Vv)
+  rpc VerifyVisual (VisualRequest) returns (VisualResponse);
+
+  // Text→Vision coverage check (Vt)
+  rpc VerifyTextVisionCoverage (TextVisionRequest) returns (TextVisionResponse);
+
+  // Logical consistency check (Vl)
+  rpc VerifyLogicalConsistency (LogicalConsistencyRequest) returns (LogicalConsistencyResponse);
 }
 
 // ==============
 // Health check
-// 用 message 定义数据结构,发一个字符串，回一个字符串。
 // ==============
 message PingRequest {
   string msg = 1;
@@ -51,7 +47,6 @@ message PingResponse {
 
 // ==================
 // GPU info structure
-// 不用传参数，直接返回 GPU 信息。
 // ==================
 message GPUInfoRequest {}
 
@@ -66,28 +61,51 @@ message GPUInfoResponse {
 
 // ====================
 // Inference interface
-// 输入提示词 → 返回文本。
 // ====================
 message InferenceRequest {
-  string prompt = 1;
+  string image_id = 1;
+  string prompt = 2;
+
 }
 
 message InferenceResponse {
   string text = 1;
 }
 
-
 // =============================
-// Your original visual verifier
-// 输入：图片 ID,要验证的文本假设  输出：是否验证通过,置信度,模型返回的原始文字
+// Vv
 // =============================
 message VisualRequest {
   string image_id = 1;
   string hypothesis = 2;
 }
 
-message VerificationResponse {
+message VisualResponse {
   bool is_valid = 1;
   float confidence = 2;
   string feedback = 3;
+}
+
+// Vt
+message TextVisionRequest {
+  string image_id = 1;
+  string text = 2;
+}
+
+message TextVisionResponse {
+  bool is_valid = 1; // 是否满足覆盖率要求（true=通过）
+  float confidence = 2; // 覆盖率分数 0~1（命中实体数 / 总实体数）
+  string feedback = 3; // 说明：命中了哪些词、缺失哪些词
+}
+
+
+// Vl
+message LogicalConsistencyRequest {
+  string context = 1;    // 前文推理链
+  string hypothesis = 2; // 当前句子
+}
+message LogicalConsistencyResponse {
+  bool is_consistent = 1; //判断矛不矛盾
+  float confidence = 2; //逻辑一致性得分
+  string reason = 3; //矛盾内容解释
 }

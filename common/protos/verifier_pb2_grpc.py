@@ -7,6 +7,8 @@ from worker.inference.model_loader import InferenceEngine
 
 logger = logging.getLogger(__name__)
 
+
+
 class VerifierServiceStub(object):
     """=====================
     GPU Worker Service
@@ -179,87 +181,86 @@ class VerifierService(object):
             options, channel_credentials,
             insecure, call_credentials, compression, wait_for_ready, timeout, metadata)
 
-    #看图回答问题
-    def RunInference(self,request,context):
+    # 看图回答问题
+    def RunInference(self, request, context):
         logger.info("GPU VerifyVisual request: %s", request.image_id)
         engine = InferenceEngine()
         try:
-                generated = engine.predict(
-                image_path=request.image_id,
-                hypothesis=request.hypothesis
-                )
+            generated = engine.predict(
+                image_id=request.image_id,
+                prompt=request.prompt
+            )
         except Exception as exc:
-                logger.error("Inference failed: %s", exc, exc_info=True)
-                context.set_details(str(exc))
-                context.set_code(grpc.StatusCode.INTERNAL)
-                return verifier__pb2.InferenceResponse(
+            logger.error("Inference failed: %s", exc, exc_info=True)
+            context.set_details(str(exc))
+            context.set_code(grpc.StatusCode.INTERNAL)
+            return verifier__pb2.InferenceResponse(
                 text="ERROR"
-                )
+            )
         return verifier__pb2.InferenceResponse(
-                text=generated,
+            text=generated,
         )
 
-#答案是否有图片支持
-    def VerifyVisual(self,request,context):
+    # 答案是否有图片支持
+    def VerifyVisual(self, request, context):
         logger.info("GPU VerifyVisual request: %s", request.image_id)
         engine = InferenceEngine()
         try:
-                generated = engine._verify_vision(
-                image_path=request.image_id,
+            generated = engine._verify_vision(
+                image_id=request.image_id,
                 hypothesis=request.hypothesis
-                )
+            )
         except Exception as exc:
-                logger.error("Visual inference failed: %s", exc, exc_info=True)
-                context.set_details(str(exc))
-                context.set_code(grpc.StatusCode.INTERNAL)
-                return verifier__pb2.VisualResponse(
+            logger.error("Visual inference failed: %s", exc, exc_info=True)
+            context.set_details(str(exc))
+            context.set_code(grpc.StatusCode.INTERNAL)
+            return verifier__pb2.VisualResponse(
                 is_valid=False,
                 confidence=0.0,
                 feedback="Error during visual inference."
-                )
+            )
 
         text = generated.lower()
         is_valid = ("yes" in text and "no" not in text)
         confidence = 0.9 if is_valid else 0.2
 
         return verifier__pb2.VisualResponse(
-                is_valid=is_valid,
-                confidence=confidence,
-                feedback=generated,
+            is_valid=is_valid,
+            confidence=confidence,
+            feedback=generated,
         )
 
-#答案里的实体是否可以在图片里找到
+    # 答案里的实体是否可以在图片里找到
     def VerifyTextVisionCoverage(self, request, context):
         logger.info("GPU VerifyVisual request: %s", request.image_id)
         engine = InferenceEngine()
         try:
-                generated = engine._verify_text_vision(
-                image_path=request.image_id,
+            generated = engine._verify_text_vision(
+                image_id=request.image_id,
                 text=request.text
-                )
+            )
         except Exception as exc:
-                logger.error("Visual inference failed: %s", exc, exc_info=True)
-                context.set_details(str(exc))
-                context.set_code(grpc.StatusCode.INTERNAL)
-                return verifier__pb2.TextVisionResponse(
+            logger.error("Visual inference failed: %s", exc, exc_info=True)
+            context.set_details(str(exc))
+            context.set_code(grpc.StatusCode.INTERNAL)
+            return verifier__pb2.TextVisionResponse(
                 is_valid=False,
                 confidence=0.0,
                 feedback="Error during visual inference."
-                )
-        #计算覆盖率
+            )
+        # 计算覆盖率
         coverage_line = [line for line in generated.split("\n") if "Coverage:" in line][0]
         coverage = float(coverage_line.split(":")[1].strip())
         is_consistent = (coverage > 0.5)
         confidence = 0.9 if is_consistent else 0.2
 
         return verifier__pb2.TextVisionResponse(
-                is_valid=is_consistent,
-                confidence=confidence,
-                feedback=generated,
+            is_valid=is_consistent,
+            confidence=confidence,
+            feedback=generated,
         )
 
-
-#前后回答的一致性
+    # 前后回答的一致性
     def VerifyLogicalConsistency(self, request, context):
         logger.info(f"Vl Logic Check: context='{request.context}' → hypothesis='{request.hypothesis}'")
         engine = InferenceEngine()
@@ -276,13 +277,13 @@ class VerifierService(object):
                 reason="No entities to verify",
             )
 
-        #计算一致性得分
+        # 计算一致性得分
         text = generated.lower()
         is_consistent = ("Consistent" in text and "Contradiction" not in text)
         confidence = 0.9 if is_consistent else 0.2
 
         return verifier__pb2.LogicalConsistencyResponse(
-                is_consistent=is_consistent,
-                confidence=confidence,
-                reason=generated,
+            is_consistent=is_consistent,
+            confidence=confidence,
+            reason=generated,
         )

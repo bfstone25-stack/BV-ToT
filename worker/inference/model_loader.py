@@ -39,6 +39,8 @@ class InferenceEngine:
         self.model = None
         self.tokenizer = None
         self.processor = None
+        self.model_path="D:/BV_TOT_KH/app/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365"
+
 
         # MinIO / S3 configuration (cluster-friendly)
         self.s3_endpoint = os.environ.get("S3_ENDPOINT", "http://minio:9000")
@@ -66,24 +68,24 @@ class InferenceEngine:
     # 从huggingface上下载模型
     # ------------------------------------------------------------------ #
     #下载模型
-    def download(self) -> None:
-        """Load LLaVA model + tokenizer + processor in 4-bit."""
-        local_model_path = "D:/BV_TOT/models/tinyllava-v1.0-1.1b-hf"
-        # 2. 创建目录
-        os.makedirs(local_model_path, exist_ok=True)
-        logger.info("Loading LLaVA model %s in 4-bit...", self.model_name)
-
-        self.model = LlavaForConditionalGeneration.from_pretrained(
-            self.model_name,
-            cache_dir=local_model_path,  # 下载到指定目录！
-            load_in_4bit=True,
-            torch_dtype=torch.float16,
-            device_map="auto",
-        )
-        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name,cache_dir=local_model_path) #文本编码
-        self.processor = AutoProcessor.from_pretrained(self.model_name,cache_dir=local_model_path) #图像编码
-
-        logger.info("LLaVA model, tokenizer, and processor loaded successfully.")
+    # def download(self) -> None:
+    #     """Load LLaVA model + tokenizer + processor in 4-bit."""
+    #     local_model_path = self.model_path
+    #     # 2. 创建目录
+    #     os.makedirs(local_model_path, exist_ok=True)
+    #     logger.info("Loading LLaVA model %s in 4-bit...", self.model_name)
+    #
+    #     self.model = LlavaForConditionalGeneration.from_pretrained(
+    #         self.model_name,
+    #         cache_dir=local_model_path,  # 下载到指定目录！
+    #         load_in_4bit=True,
+    #         torch_dtype=torch.float16,
+    #         device_map="auto",
+    #     )
+    #     self.tokenizer = AutoTokenizer.from_pretrained(self.model_name,cache_dir=local_model_path) #文本编码
+    #     self.processor = AutoProcessor.from_pretrained(self.model_name,cache_dir=local_model_path) #图像编码
+    #
+    #     logger.info("LLaVA model, tokenizer, and processor loaded successfully.")
     def load(self) -> None:
         """Load LLaVA model in 4-bit on CPU"""
         logger.info("Loading LLaVA model %s in 4-bit on CPU...", self.model_name)
@@ -99,7 +101,7 @@ class InferenceEngine:
         )
         # 从本地加载模型，强制CPU
         self.model = LlavaForConditionalGeneration.from_pretrained(
-            "D:/BV_TOT_KH/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365",  # 你的本地模型路径
+            self.model_path,  # 你的本地模型路径
             quantization_config=quantization_config,
             device_map=None,  # 不自动分配
             torch_dtype=torch.float32,  # CPU用float32
@@ -110,11 +112,11 @@ class InferenceEngine:
         self.model.eval()  # 推理模式
         # 加载tokenizer和processor（也在CPU）
         self.tokenizer = AutoTokenizer.from_pretrained(
-            "D:/BV_TOT_KH/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365",
+            self.model_path,
             local_files_only=True
         )
         self.processor = AutoProcessor.from_pretrained(
-            "D:/BV_TOT_KH/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365",
+            self.model_path,
             local_files_only=True
         )
         if self.processor.patch_size is None:

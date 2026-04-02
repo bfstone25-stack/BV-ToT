@@ -20,7 +20,7 @@ class SearchState(BaseModel):
     """Shared reasoning state flowing through LangGraph."""
 
     trace_id: str = Field(..., description="Request correlation ID.")
-    image_id: str = Field(..., description="Identifier of the input image.")
+    image_id: str = Field(..., description="Identifier of the input images.")
     question: str = Field(..., description="User question text.")
 
     current_depth: int = 0

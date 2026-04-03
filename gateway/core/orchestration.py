@@ -28,8 +28,8 @@ class BVToTOrchestrator:
         self._gpu_client = GPUClusterClient()#管理分布式 GPU 资源的高级客户端
         self.max_depth = 3          # 最多思考 3 步
         self.beam_size = 2          # 每轮保留 2 个最优分支
-        self.threshold = 0.1        # 验证最低分数
-        self.num_candidates = 8     # 每步生成 K=8 个候选思维
+        self.threshold = 0.35        # 验证最低分数
+        self.num_candidates = 3     # 每步生成 K=8 个候选思维
         self.alpha = 0.3  # Vision→Text 验证权重
         self.beta = 0.3  # Text→Vision 验证权重
         self.gamma = 0.2  # 生成概率 logP 权重
@@ -38,29 +38,31 @@ class BVToTOrchestrator:
     async def _run_single_step(self, state: SearchState, branch: List[ThoughtStep], prompt: str):
         # 生成
         resp = await self._gpu_client.inference(image_id=state.image_id, prompt=prompt)
-        hypothesis = resp.text.strip()
-
+        answer = resp.text.strip()
+        if "ASSISTANT:" in answer:
+            answer = answer.split("ASSISTANT:")[-1].strip()
+        reasoning = "\n".join([f"{i + 1}. {s.content}" for i, s in enumerate(branch)])#上一步的推理
         # 三大验证
-        vv = await self._gpu_client.verify_visual(image_id=state.image_id, hypothesis=hypothesis)
-        vt = await self._gpu_client.verify_textvisioncoverage(image_id=state.image_id, text=hypothesis)
+        vv = await self._gpu_client.verify_visual(image_id=state.image_id, hypothesis=answer)
+        vt = await self._gpu_client.verify_textvisioncoverage(image_id=state.image_id, text=answer)
         history_list = [s.content for s in branch]
         if history_list:
             history_str = "\n".join(history_list)  # 用换行连接
         else:
             history_str = ""  # 空字符串
-        vl = await self._gpu_client.verify_logical_consistency(history=history_str,
-                                                               hypothesis=hypothesis)
+        vl = await self._gpu_client.verify_logical_consistency(history=reasoning,
+                                                               hypothesis=answer)
 
         if not vv or not vt or not vl:
             return None
 
         # 总分
-        score = self.alpha * vv.confidence + self.beta * vt.confidence + self.gamma * 1.0 + self.delta * vl.confidence
-
+        # score = self.alpha * vv.confidence + self.beta * vt.confidence + self.gamma * 1.0 + self.delta * vl.confidence
+        score = 0.3*vv.confidence + 0.3 * vt.confidence + 0.3* vl.confidence
         if score >= self.threshold:
             return ThoughtStep(
                 step_index=state.current_depth + 1,
-                content=hypothesis,
+                content=answer,
                 score=score
             )
         return None
@@ -89,7 +91,6 @@ class BVToTOrchestrator:
         for branch in state.active_branches:
             # 拼接上下文（问题 + 推理链）
             prompt = self._build_prompt(state.question, branch)
-
             # 每个分支生成 num_candidates 个候选
             for _ in range(self.num_candidates):
                 step = await self._run_single_step(state, branch, prompt)
@@ -115,13 +116,13 @@ class BVToTOrchestrator:
         """
         最关键：拼接 问题 + 推理链
         """
-        # 把整条推理链转成文字
         reasoning = "\n".join([f"{i + 1}. {s.content}" for i, s in enumerate(branch)])
+        # 把整条推理链转成文字
         prompt =(
             "USER: <image>\n"
-            "Please reason step by step to answer the question based on the information in the image."
-            f"question: {question}"
-            f"Existing reasoning process:{reasoning if reasoning else 'Please reason step by step'}"
-            f"Please proceed to the next step of reasoning.\nASSISTANT:"
+            f"Question: {question}\n\n"  # 只出现一次
+            f"Current reason: {reasoning}\n\n"
+            "Based on the image and current reason, provide one clear reasoning step.\n"
+            "ASSISTANT: "
         )
         return prompt

@@ -4,9 +4,9 @@ import os
 from torchgen.native_function_generation import self_to_out_signature
 
 # 设置镜像源（解决网络问题）
-os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'  # 使用国内镜像
-os.environ['HF_HUB_DOWNLOAD_TIMEOUT'] = '1200'  # 增加超时
-os.environ['HF_HUB_MAX_RETRIES'] = '10'  # 增加重试
+# os.environ['HF_ENDPOINT'] = 'https://hf-mirror.com'  # 使用国内镜像
+# os.environ['HF_HUB_DOWNLOAD_TIMEOUT'] = '1200'  # 增加超时
+# os.environ['HF_HUB_MAX_RETRIES'] = '10'  # 增加重试
 import logging
 from typing import Tuple
 import boto3
@@ -35,7 +35,7 @@ class InferenceEngine:
 
     def __init__(self) -> None:
         # self.model_name = "llava-hf/llava-1.5-7b-hf"
-        self.model_name = "YouLiXiya/tinyllava-v1.0-1.1b-hf"
+        self.model_name = "llava-hf/llava-1.5-7b-hf"
         self.model = None
         self.tokenizer = None
         self.processor = None
@@ -86,61 +86,82 @@ class InferenceEngine:
     #     self.processor = AutoProcessor.from_pretrained(self.model_name,cache_dir=local_model_path) #图像编码
     #
     #     logger.info("LLaVA model, tokenizer, and processor loaded successfully.")
-    def load(self) -> None:
-        """Load LLaVA model in 4-bit on CPU"""
-        logger.info("Loading LLaVA model %s in 4-bit on CPU...", self.model_name)
-        # 重要：强制使用CPU
-        import torch
-        from transformers import BitsAndBytesConfig
+    # def localload(self) -> None:
+    #     """Load LLaVA model in 4-bit on CPU"""
+    #     logger.info("Loading LLaVA model %s in 4-bit on CPU...", self.model_name)
+    #     # 重要：强制使用CPU
+    #     import torch
+    #     from transformers import BitsAndBytesConfig
+    #     # 检查GPU可用性
+    #     if not torch.cuda.is_available():
+    #         logger.warning("CUDA not available, falling back to CPU")
+    #         device_map = None
+    #         torch_dtype = torch.float32
+    #     else:
+    #         device_map = "auto"  # 自动分配到GPU
+    #         torch_dtype = torch.float16  # GPU使用半精度节省显存
+    #         logger.info(f"GPU available: {torch.cuda.get_device_name(0)}")
+    #     # 4-bit量化配置（CPU也需要这个）
+    #     quantization_config = BitsAndBytesConfig(
+    #         load_in_4bit=True,
+    #         bnb_4bit_compute_dtype=torch.float16,  # CPU会用float32，这里保留不影响
+    #         bnb_4bit_quant_type="nf4",
+    #         bnb_4bit_use_double_quant=True,
+    #     )
+    #     # # 从本地加载模型，强制CPU
+    #     # self.model = LlavaForConditionalGeneration.from_pretrained(
+    #     #     self.model_path,  # 你的本地模型路径
+    #     #     quantization_config=quantization_config,
+    #     #     device_map=None,  # 不自动分配
+    #     #     torch_dtype=torch.float32,  # CPU用float32
+    #     #     local_files_only=True,  # 只读本地
+    #     # )
+    #
+    #     self.model = LlavaForConditionalGeneration.from_pretrained(
+    #         self.model_path,
+    #         quantization_config=quantization_config,
+    #         device_map=device_map,  # 自动分配到GPU
+    #         torch_dtype=torch_dtype,
+    #         local_files_only=True,
+    #     )
+    #
+    #     # 强制移到CPU
+    #     # self.model = self.model.to("cpu")
+    #     self.model.eval()  # 推理模式
+    #     # 加载tokenizer和processor（也在CPU）
+    #     self.tokenizer = AutoTokenizer.from_pretrained(
+    #         self.model_path,
+    #         local_files_only=True
+    #     )
+    #     self.processor = AutoProcessor.from_pretrained(
+    #         self.model_path,
+    #         local_files_only=True
+    #     )
+    #     if self.processor.patch_size is None:
+    #         # 根据模型类型设置，常见值为 14
+    #         logger.info("self.processor.patch_size为空")
+    #         self.processor.patch_size = self.model.config.vision_config.patch_size
+    #     logger.info("LLaVA model loaded on GPU successfully.")
+
+    def onlineload(self) -> None:
+        """Load LLaVA model in 4-bit on GPU"""
+        logger.info("Loading LLaVA model %s in 4-bit on GPU...", self.model_name)
         # 检查GPU可用性
-        if not torch.cuda.is_available():
-            logger.warning("CUDA not available, falling back to CPU")
-            device_map = None
-            torch_dtype = torch.float32
-        else:
-            device_map = "auto"  # 自动分配到GPU
-            torch_dtype = torch.float16  # GPU使用半精度节省显存
-            logger.info(f"GPU available: {torch.cuda.get_device_name(0)}")
-        # 4-bit量化配置（CPU也需要这个）
-        quantization_config = BitsAndBytesConfig(
-            load_in_4bit=True,
-            bnb_4bit_compute_dtype=torch.float16,  # CPU会用float32，这里保留不影响
-            bnb_4bit_quant_type="nf4",
-            bnb_4bit_use_double_quant=True,
-        )
-        # # 从本地加载模型，强制CPU
-        # self.model = LlavaForConditionalGeneration.from_pretrained(
-        #     self.model_path,  # 你的本地模型路径
-        #     quantization_config=quantization_config,
-        #     device_map=None,  # 不自动分配
-        #     torch_dtype=torch.float32,  # CPU用float32
-        #     local_files_only=True,  # 只读本地
-        # )
+        if torch.cuda.is_available():
+            logger.warning("CUDA available")
 
         self.model = LlavaForConditionalGeneration.from_pretrained(
-            self.model_path,
-            quantization_config=quantization_config,
-            device_map=device_map,  # 自动分配到GPU
-            torch_dtype=torch_dtype,
-            local_files_only=True,
+            self.model_name,
+            device_map='auto',  # 自动分配到GPU
+            torch_dtype=torch.float16,
         )
 
-        # 强制移到CPU
-        # self.model = self.model.to("cpu")
-        self.model.eval()  # 推理模式
-        # 加载tokenizer和processor（也在CPU）
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            self.model_path,
-            local_files_only=True
-        )
-        self.processor = AutoProcessor.from_pretrained(
-            self.model_path,
-            local_files_only=True
-        )
-        if self.processor.patch_size is None:
-            # 根据模型类型设置，常见值为 14
-            logger.info("self.processor.patch_size为空")
-            self.processor.patch_size = self.model.config.vision_config.patch_size
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
+        self.processor = AutoProcessor.from_pretrained(self.model_name)
+        # if self.processor.patch_size is None:
+        #     # 根据模型类型设置，常见值为 14
+        #     logger.info("self.processor.patch_size为空")
+        #     self.processor.patch_size = self.model.config.vision_config.patch_size
         logger.info("LLaVA model loaded on GPU successfully.")
 
     # ------------------------------------------------------------------ #
@@ -222,7 +243,7 @@ class InferenceEngine:
             output = self.model.generate(
                 **inputs,
                 max_new_tokens=128,
-                temperature=0.2,
+                temperature=0.6,
                 do_sample=True,
             )
 
@@ -290,12 +311,13 @@ class InferenceEngine:
     # ------------------------------------------------------------------ #
     def _verify_logic(self, context: str, hypothesis: str) -> str:
         prompt = (
-            f"""
+        f"""
         USER:
-        Context: {context}
-        New statement: {hypothesis}
-        Is the new statement contradictory to the context?
-        Answer 'Contradiction' or 'Consistent'.
+        text1: ({context})
+        \n
+        text2: ({hypothesis})
+        \n
+        Compare whether there are contradictions in the expressions of the two texts.Answer 'Contradiction' or 'Consistent'.
         ASSISTANT:
         """
         )

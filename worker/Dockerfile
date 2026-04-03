@@ -8,6 +8,7 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir \
     grpcio grpcio-tools protobuf \
     transformers accelerate bitsandbytes \
+    
     pydantic pydantic-settings \
     orjson uvloop \
     sentencepiece \

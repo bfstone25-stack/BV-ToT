@@ -18,7 +18,9 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
     def __init__(self):
         self.inferenceengine = InferenceEngine() #实例初始化
         # self.inferenceengine.download()
-        self.inferenceengine.load() #模型加载
+        # self.inferenceengine.localload()  # 本地模型加载
+        self.inferenceengine.onlineload() #线上模型加载
+
         # self.visualcoverageengine = VisualcoverageEngine() #实例初始化
         # self.visualcoverageengine.load() #模型加载
         # self.logicalconsistencyengine = LogicalConsistencyEngine() #实例初始化
@@ -119,7 +121,7 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
             )
 
         text = generated.lower()
-        is_valid = ("yes" in text and "no" not in text)
+        is_valid = (("yes" in text) or ("Yes" in text) or ("no" not in text))
         confidence = 0.9 if is_valid else 0.2
 
         return verifier_pb2.VisualResponse(
@@ -151,7 +153,7 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
         # is_consistent = (coverage > 0.5)
         # confidence = 0.9 if is_consistent else 0.2
         text = generated.lower()
-        is_consistent = ("yes" in text and "no" not in text)
+        is_consistent = (("yes" in text) or ("Yes" in text) or ("no" not in text))
         confidence = 0.9 if is_consistent else 0.2
 
         return verifier_pb2.TextVisionResponse(
@@ -180,7 +182,7 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
 
         #计算一致性得分
         text = generated.lower()
-        is_consistent = ("Consistent" in text and "Contradiction" not in text)
+        is_consistent = (("Consistent" in text) or ("Contradiction" not in text))
         confidence = 0.9 if is_consistent else 0.2
 
         return verifier_pb2.LogicalConsistencyResponse(

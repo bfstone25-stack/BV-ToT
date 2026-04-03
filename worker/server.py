@@ -17,6 +17,7 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
 
     def __init__(self):
         self.inferenceengine = InferenceEngine() #实例初始化
+        # self.inferenceengine.download()
         self.inferenceengine.load() #模型加载
         # self.visualcoverageengine = VisualcoverageEngine() #实例初始化
         # self.visualcoverageengine.load() #模型加载
@@ -145,9 +146,12 @@ class WorkerService(verifier_pb2_grpc.VerifierServiceServicer):
                 feedback="Error during visual inference."
                 )
         #计算覆盖率
-        coverage_line = [line for line in generated.split("\n") if "Coverage:" in line][0]
-        coverage = float(coverage_line.split(":")[1].strip())
-        is_consistent = (coverage > 0.5)
+        # coverage_line = [line for line in generated.split("\n") if "Coverage:" in line][0]
+        # coverage = float(coverage_line.split(":")[1].strip())
+        # is_consistent = (coverage > 0.5)
+        # confidence = 0.9 if is_consistent else 0.2
+        text = generated.lower()
+        is_consistent = ("yes" in text and "no" not in text)
         confidence = 0.9 if is_consistent else 0.2
 
         return verifier_pb2.TextVisionResponse(

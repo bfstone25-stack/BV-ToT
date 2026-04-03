@@ -39,7 +39,7 @@ class InferenceEngine:
         self.model = None
         self.tokenizer = None
         self.processor = None
-        self.model_path="D:/BV_TOT_KH/app/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365"
+        self.model_path="D:/BV-TOT-KH/app/models/tinyllava-v1.0-1.1b-hf/models--YouLiXiya--tinyllava-v1.0-1.1b-hf/snapshots/da5683da67196c90cf7143b7e364236d3c4b0365"
 
 
         # MinIO / S3 configuration (cluster-friendly)
@@ -70,7 +70,7 @@ class InferenceEngine:
     #下载模型
     # def download(self) -> None:
     #     """Load LLaVA model + tokenizer + processor in 4-bit."""
-    #     local_model_path = self.model_path
+    #     local_model_path = "D:/BV-TOT-KH/app/models"
     #     # 2. 创建目录
     #     os.makedirs(local_model_path, exist_ok=True)
     #     logger.info("Loading LLaVA model %s in 4-bit...", self.model_name)
@@ -92,6 +92,15 @@ class InferenceEngine:
         # 重要：强制使用CPU
         import torch
         from transformers import BitsAndBytesConfig
+        # 检查GPU可用性
+        if not torch.cuda.is_available():
+            logger.warning("CUDA not available, falling back to CPU")
+            device_map = None
+            torch_dtype = torch.float32
+        else:
+            device_map = "auto"  # 自动分配到GPU
+            torch_dtype = torch.float16  # GPU使用半精度节省显存
+            logger.info(f"GPU available: {torch.cuda.get_device_name(0)}")
         # 4-bit量化配置（CPU也需要这个）
         quantization_config = BitsAndBytesConfig(
             load_in_4bit=True,
@@ -99,16 +108,25 @@ class InferenceEngine:
             bnb_4bit_quant_type="nf4",
             bnb_4bit_use_double_quant=True,
         )
-        # 从本地加载模型，强制CPU
+        # # 从本地加载模型，强制CPU
+        # self.model = LlavaForConditionalGeneration.from_pretrained(
+        #     self.model_path,  # 你的本地模型路径
+        #     quantization_config=quantization_config,
+        #     device_map=None,  # 不自动分配
+        #     torch_dtype=torch.float32,  # CPU用float32
+        #     local_files_only=True,  # 只读本地
+        # )
+
         self.model = LlavaForConditionalGeneration.from_pretrained(
-            self.model_path,  # 你的本地模型路径
+            self.model_path,
             quantization_config=quantization_config,
-            device_map=None,  # 不自动分配
-            torch_dtype=torch.float32,  # CPU用float32
-            local_files_only=True,  # 只读本地
+            device_map=device_map,  # 自动分配到GPU
+            torch_dtype=torch_dtype,
+            local_files_only=True,
         )
+
         # 强制移到CPU
-        self.model = self.model.to("cpu")
+        # self.model = self.model.to("cpu")
         self.model.eval()  # 推理模式
         # 加载tokenizer和processor（也在CPU）
         self.tokenizer = AutoTokenizer.from_pretrained(
@@ -123,7 +141,7 @@ class InferenceEngine:
             # 根据模型类型设置，常见值为 14
             logger.info("self.processor.patch_size为空")
             self.processor.patch_size = self.model.config.vision_config.patch_size
-        logger.info("LLaVA model loaded on CPU successfully.")
+        logger.info("LLaVA model loaded on GPU successfully.")
 
     # ------------------------------------------------------------------ #
     # Image loading helpers
@@ -248,7 +266,7 @@ class InferenceEngine:
         prompt = (
             "USER: <image>\n" 
             f"Analyze the following statement:'{text}'"
-            "Extract statement entities, verify in image, output short judgment + Coverage:0.00.\nASSISTANT:"
+            "Extract statement entities,Verify whether each entity is covered by the image,Answer yes or no and explain.\nASSISTANT:"
         )
         inputs = self.processor(
             images=img,

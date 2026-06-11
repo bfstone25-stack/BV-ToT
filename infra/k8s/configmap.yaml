@@ -1,0 +1,38 @@
+# BV-ToT 非敏感配置 / Non-sensitive configuration
+# 敏感值（密钥、密码）放在 secrets.yaml，不放这里。
+# Sensitive values (keys, passwords) go in secrets.yaml, not here.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bvtot-config
+  namespace: bvtot
+data:
+  # ── 服务发现地址（K8s 内部 DNS）/ Service addresses (K8s internal DNS)
+  # 格式：<service-name>.<namespace>.svc.cluster.local:<port>
+  REDIS_URL:              "redis://redis.bvtot.svc.cluster.local:6379/0"
+  GPU_WORKER_TARGET:      "worker.bvtot.svc.cluster.local:50051"
+  MLFLOW_TRACKING_URI:    "http://mlflow.bvtot.svc.cluster.local:5000"
+  MLFLOW_EXPERIMENT:      "bvtot-reasoning"
+  S3_ENDPOINT:            "http://minio.bvtot.svc.cluster.local:9000"
+  S3_BUCKET:              "bvtot-lake"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://jaeger.bvtot.svc.cluster.local:4317"
+
+  # ── BV-ToT 算法参数 / Algorithm parameters
+  USE_VLLM: "true"
+
+  # ── Spark（Airflow ETL 用）/ Spark (for Airflow ETL)
+  SPARK_MASTER: "local[*]"
+
+  # ── Ray / KubeRay 配置 / Ray / KubeRay configuration ────────────────────────
+  # Ray head node 的 Client 端口（Python 代码用 ray.init 连接集群时用这个地址）
+  # Ray head node Client port (used by ray.init to connect from outside the cluster)
+  RAY_ADDRESS: "ray://bvtot-ray-cluster-head-svc.bvtot.svc.cluster.local:10001"
+
+  # Ray Serve 的 HTTP 端点（gateway 通过 USE_RAY_SERVE=true 启用时调用）
+  # Ray Serve HTTP endpoint (called by gateway when USE_RAY_SERVE=true)
+  RAY_SERVE_ENDPOINT: "http://ray-serve.bvtot.svc.cluster.local:8001"
+
+  # 控制 gateway 使用 gRPC 还是 Ray Serve 作为推理后端
+  # Controls whether gateway uses gRPC or Ray Serve as the inference backend
+  # false（默认）→ grpc_client.py；true → ray_client.py
+  USE_RAY_SERVE: "true"

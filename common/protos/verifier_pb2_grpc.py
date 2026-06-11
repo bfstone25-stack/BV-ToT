@@ -3,7 +3,6 @@
 import grpc
 import logging
 from common.protos import verifier_pb2 as verifier__pb2
-from worker.inference.model_loader import InferenceEngine
 
 logger = logging.getLogger(__name__)
 

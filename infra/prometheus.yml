@@ -1,0 +1,44 @@
+# Prometheus configuration / Prometheus 配置文件
+#
+# How Prometheus works / Prometheus 工作原理：
+#   Prometheus uses a "pull" model — it periodically visits each target's
+#   /metrics endpoint and stores the returned numbers in its time-series DB.
+#   Grafana then queries Prometheus to draw charts.
+#
+#   Prometheus 使用"主动拉取"模式：按照这里配置的地址定期访问 /metrics 接口，
+#   把数字存入时序数据库，Grafana 再从中查询数据画成图表。
+#
+# 本地开发覆盖方式 / Local dev override:
+#   本地直接运行 gateway 时（非 Docker），用如下命令临时覆盖 target 地址：
+#   When running gateway locally (not Docker), override target at startup:
+#     docker run --add-host=host.docker.internal:host-gateway \
+#       -v $(pwd)/infra/prometheus.yml:/etc/prometheus/prometheus.yml \
+#       -e GATEWAY_TARGET=host.docker.internal:8000 prom/prometheus
+#   或直接把下面 gateway-node:8000 改为 localhost:8000 再启动 Prometheus。
+#   Or just change gateway-node:8000 to localhost:8000 before starting Prometheus.
+
+global:
+  # How often Prometheus scrapes each target / 每隔多少秒去各服务拉一次指标
+  scrape_interval: 15s
+  # How often alerting rules are evaluated / 报警规则的检查频率
+  evaluation_interval: 15s
+
+scrape_configs:
+
+  # ── BV-ToT Gateway (primary monitoring target) ───────────────────────────
+  # ── BV-ToT Gateway（主要监控对象）────────────────────────────────────────
+  - job_name: "bvtot-gateway"
+    # "gateway-node" is the Docker Compose service name — resolvable inside
+    # the Docker network without needing an IP address.
+    # "gateway-node" 是 docker-compose 里定义的服务名，Docker 内网可直接用名字访问。
+    # 本地非 Docker 运行时改为 localhost:8000 / Change to localhost:8000 for local non-Docker runs.
+    static_configs:
+      - targets: ["gateway-node:8000"]
+    metrics_path: /metrics
+
+  # ── Prometheus self-monitoring / Prometheus 自身监控 ─────────────────────
+  - job_name: "prometheus"
+    # Prometheus also exposes its own operational metrics (scrape success rate, etc.)
+    # Prometheus 也暴露自身的运行状态指标（抓取成功率、存储状态等）
+    static_configs:
+      - targets: ["localhost:9090"]

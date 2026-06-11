@@ -1,4 +1,62 @@
+# ── Python / Python 缓存文件 ───────────────────────────────────────────────────
 __pycache__/
 *.pyc
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+
+# ── Secrets: NEVER commit these / 密钥文件：绝对不要提交 ─────────────────────
+# .env contains real passwords and API keys — it must stay local
+# .env 里有真实密码和 API 密钥，必须只保留在本地
+.env
+*.env
+!.env.example        # .env.example is safe to commit / .env.example 可以提交
+
+# ── Local data / 本地数据目录 ─────────────────────────────────────────────────
 data/
 infra/minio-data/
+
+# ── Runtime directories (generated at startup, never commit) ─────────────────
+# ── 运行时目录（服务启动后自动生成，不应提交到 git）─────────────────────────
+# Airflow: SQLite database, PID files, scheduler logs
+# Airflow：SQLite 数据库、PID 文件、调度日志
+airflow-home/
+# MLflow: local experiment artifacts and SQLite DB
+# MLflow：本地实验产物和 SQLite 数据库
+mlflow-run/
+
+# ── IDE / 编辑器配置文件 ───────────────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# ── Claude Code 本地设置（个人工具配置，不属于项目）──────────────────────────
+# Claude Code local settings (personal tool config, not project code)
+.claude/
+
+# ── Python 虚拟环境 / Python virtual environments ────────────────────────────
+.venv/
+.venv-airflow/
+venv/
+
+# ── OS / 操作系统产生的文件 ────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Model weights / 模型权重文件（体积很大，用 DVC 管理）─────────────────────
+*.bin
+*.safetensors
+*.gguf
+app/models/
+
+# ── Test / coverage / 测试覆盖率报告 ─────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ── DVC / 数据版本控制 ────────────────────────────────────────────────────────
+/tmp/

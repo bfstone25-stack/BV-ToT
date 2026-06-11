@@ -1,15 +1,111 @@
+# ── Web framework / Web 框架 ──────────────────────────────────────────────────
 fastapi==0.109.0
 uvicorn==0.27.0
-redis==5.0.1
+
+# ── Data validation / 数据校验 ────────────────────────────────────────────────
 pydantic==2.6.0
 pydantic-settings==2.1.0
+
+# ── Agent framework / 智能体框架 ──────────────────────────────────────────────
+# LangGraph IS the AI agent framework used in this project.
+# LangGraph 就是本项目使用的 AI 智能体框架。
+# It provides the stateful multi-step reasoning loop (generate → verify → route).
+# 它提供了有状态的多步推理循环（generate → verify → route）。
 langgraph==0.0.10
+
+# ── gRPC communication / gRPC 通信 ────────────────────────────────────────────
+# grpcio includes both sync (grpc) and async (grpc.aio) server implementations.
+# grpcio 同时包含同步（grpc）和异步（grpc.aio）服务器实现。
+# grpc.aio is built on asyncio — no thread pool needed, handles many concurrent
+# ToT branch requests efficiently.
+# grpc.aio 基于 asyncio，不需要线程池，高效处理大量并发推理分支请求。
 grpcio==1.60.0
 grpcio-tools==1.60.0
 protobuf==4.25.2
-pyspark==3.5.0
+
+# ── Object storage / 对象存储 ─────────────────────────────────────────────────
+# boto3 connects to MinIO (local), AWS S3, or GCS (via HMAC keys or endpoint override).
+# boto3 可以连接 MinIO（本地）、AWS S3 或 GCS（通过 HMAC 密钥或 endpoint 覆盖）。
 boto3==1.34.0
-torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
+
+# ── Redis cache / Redis 缓存 ─────────────────────────────────────────────────
+redis==5.0.1
+
+# ── Data analytics / 数据分析 ────────────────────────────────────────────────
+pyspark==3.5.0
+
+# ── 分布式计算 / Distributed computing ────────────────────────────────────────
+# Ray 是 Python 原生的分布式计算框架，在 K8s 上通过 KubeRay Operator 管理。
+# Ray is a Python-native distributed computing framework, managed on K8s via KubeRay Operator.
+#
+# ray[serve]：Ray Serve 组件——把 BV-ToT 三个验证器包装成可扩缩容的 HTTP 服务。
+# ray[serve]: Ray Serve component — wraps BV-ToT 3 verifiers as auto-scaling HTTP services.
+#
+# ray[data]：Ray Data 组件——作为 PySpark 的替代方案并行运行 ETL 管道。
+# ray[data]: Ray Data component — parallel ETL pipeline as alternative to PySpark.
+#
+# 版本锁定 2.10.x，与 infra/k8s/ray/ray-cluster.yaml 里的 rayVersion 必须一致。
+# Version locked to 2.10.x, must match rayVersion in infra/k8s/ray/ray-cluster.yaml.
+ray[serve,data]>=2.10.0,<2.11.0
+
+# ── Benchmark data acquisition / 基准数据集获取 ──────────────────────────────
+# HuggingFace datasets: 以 streaming 模式下载 8 个基准数据集，不占满本地磁盘。
+# HuggingFace datasets: stream-download 8 benchmark datasets without filling local disk.
+datasets>=2.18.0
+# Pillow: 图片格式转换 + 缩放（JPEG 压缩控制总数据量 < 1GB）。
+# Pillow: image format conversion + resize (JPEG compression keeps total < 1GB).
+Pillow>=10.0.0
+# pyarrow: JSONL/Parquet 序列化，datasets 库内部依赖。
+# pyarrow: JSONL/Parquet serialization, required internally by datasets library.
+pyarrow>=14.0.0
+
+# ── Deep learning / 深度学习 ─────────────────────────────────────────────────
+# Install PyTorch with CUDA 12.1 support for GPU acceleration.
+# 安装带 CUDA 12.1 支持的 PyTorch，用于 GPU 加速。
+# On GCP: use a Deep Learning VM or Container with pre-installed CUDA drivers.
+# GCP 上建议用 Deep Learning VM 或预装 CUDA 驱动的容器镜像。
+torch --index-url https://download.pytorch.org/whl/cu121
+torchvision --index-url https://download.pytorch.org/whl/cu121
+torchaudio --index-url https://download.pytorch.org/whl/cu121
 transformers
 accelerate
 bitsandbytes
+
+# ── HTTP client / HTTP 客户端 ─────────────────────────────────────────────────
+# requests: VLLMInferenceEngine 同步 HTTP 调用 vLLM / sync HTTP calls to vLLM
+requests
+# aiohttp: RayServeClient 异步 HTTP 调用 Ray Serve / async HTTP calls to Ray Serve
+aiohttp>=3.9.0
+
+# ── Observability: distributed tracing / 可观测性：链路追踪 ──────────────────
+# Sends OpenTelemetry spans to Jaeger (local) or Cloud Trace (GCP).
+# 把 OpenTelemetry span 发送到 Jaeger（本地）或 Cloud Trace（GCP）。
+opentelemetry-api
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-instrumentation-fastapi
+
+# ── Observability: metrics / 可观测性：指标 ────────────────────────────────────
+# Exposes /metrics endpoint for Prometheus scraping.
+# 暴露 /metrics 接口供 Prometheus 抓取指标数据。
+prometheus-client
+
+# ── Lifecycle: experiment tracking / 生命周期：实验追踪 ──────────────────────
+# Logs parameters and metrics for each reasoning run.
+# Works locally (SQLite) or on GCP (Cloud SQL + GCS artifact store).
+# 记录每次推理实验的参数和指标。
+# 本地用 SQLite，GCP 上用 Cloud SQL + GCS 文件存储。
+mlflow
+
+# ── Lifecycle: CI / 生命周期：CI 测试 ────────────────────────────────────────
+# Run tests locally with: pytest tests/
+# 本地运行测试：pytest tests/
+# In CI (GitHub Actions), runs automatically on every push.
+# 在 CI（GitHub Actions）中，每次 push 自动运行。
+pytest
+pytest-asyncio
+
+# ── Lifecycle: code quality / 生命周期：代码质量 ──────────────────────────────
+# Fast Python linter — run with: ruff check .
+# 快速 Python 代码检查工具，运行方式：ruff check .
+ruff

@@ -1,0 +1,103 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Worker：GPU 推理服务（vLLM + 三验证器）
+# Worker: GPU inference service (vLLM + three verifiers)
+# ══════════════════════════════════════════════════════════════════════════════
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: bvtot
+  labels:
+    app: worker
+    app.kubernetes.io/component: worker
+spec:
+  replicas: 1    # GPU 节点通常 1 节点 1 副本；多卡时调高 / 1 per GPU node; increase for multi-GPU
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      # ── GPU 节点亲和性 / GPU node affinity ─────────────────────────────────
+      # 只调度到有 GPU 的节点（需要节点打 gpu=true 标签）
+      # Only schedule on GPU nodes (requires nodes labeled gpu=true)
+      nodeSelector:
+        accelerator: nvidia-gpu
+      tolerations:
+        - key: nvidia.com/gpu
+          operator: Exists
+          effect: NoSchedule
+
+      containers:
+        - name: worker
+          image: ghcr.io/YOUR_ORG/bv-tot-worker:latest
+          ports:
+            - containerPort: 50051    # gRPC / gRPC 端口
+          envFrom:
+            - configMapRef:
+                name: bvtot-config
+            - secretRef:
+                name: bvtot-secrets
+          # ── GPU 资源请求 / GPU resource request ─────────────────────────
+          # 每个 Worker Pod 独占 1 张 GPU
+          # Each worker pod gets 1 dedicated GPU
+          resources:
+            limits:
+              nvidia.com/gpu: 1
+              memory: "16Gi"
+            requests:
+              nvidia.com/gpu: 1
+              memory: "12Gi"
+              cpu: "4000m"
+          # ── gRPC 健康检查 / gRPC health check ───────────────────────────
+          livenessProbe:
+            exec:
+              command: ["python", "-c",
+                "import grpc; ch=grpc.insecure_channel('localhost:50051'); grpc.channel_ready_future(ch).result(timeout=5)"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+          # 等 vLLM 模型加载完（可能需要 2-5 分钟）
+          # Wait for vLLM model loading (may take 2-5 minutes)
+          readinessProbe:
+            exec:
+              command: ["python", "scripts/ping_worker.py"]
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 20
+      # vLLM 模型权重从 PVC 挂载，避免每次 Pod 启动重新下载
+      # Model weights mounted from PVC to avoid re-downloading on every pod start
+      volumes:
+        - name: model-weights
+          persistentVolumeClaim:
+            claimName: model-weights-pvc
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: worker
+  namespace: bvtot
+spec:
+  selector:
+    app: worker
+  ports:
+    - name: grpc
+      port: 50051
+      targetPort: 50051
+  type: ClusterIP
+---
+# 模型权重持久化存储（100GB SSD）
+# Persistent storage for model weights (100GB SSD)
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: model-weights-pvc
+  namespace: bvtot
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: standard-ssd    # 按云厂商调整 / adjust per cloud provider
+  resources:
+    requests:
+      storage: 100Gi

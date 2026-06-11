@@ -1,0 +1,225 @@
+# BV-ToT CI/CD Pipeline
+# BV-ToT 持续集成/持续部署流水线
+#
+# Triggered on every push and pull request to main.
+# 每次向 main 分支推送代码或提交 PR 时自动触发。
+#
+# Pipeline stages / 流水线阶段：
+#   1. lint    — static code quality check / 静态代码质量检查
+#   2. test    — unit tests (no GPU required) / 单元测试（不需要 GPU）
+#   3. build   — Docker image build validation (main branch only) / Docker 镜像构建验证（仅 main 分支）
+
+name: CI
+
+on:
+  push:
+    branches: [main, Full-Engineering]   # Run on these branches / 在这些分支上触发
+  pull_request:
+    branches: [main]                     # Run on PRs targeting main / 针对 main 的 PR 触发
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Job 1: Lint — fast static analysis, fails fast on obvious errors
+# Job 1: 代码检查——快速静态分析，有明显错误时提前失败
+# ─────────────────────────────────────────────────────────────────────────────
+jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code / 检出代码
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 / 配置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install ruff / 安装 ruff（快速 Python 代码检查工具）
+        run: pip install ruff
+
+      # ruff is a fast Python linter written in Rust — much faster than flake8
+      # ruff 是用 Rust 写的 Python 代码检查工具，比 flake8 快 10-100 倍
+      - name: Run ruff linter / 运行代码检查
+        run: ruff check . --ignore E501,E402
+        # E501: line too long (we allow long lines for readability)
+        # E402: module level import not at top (common in notebooks/scripts)
+        # E501: 行太长（为了可读性允许长行）
+        # E402: 模块级 import 不在文件顶部（notebooks 和脚本中常见）
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Job 2: Test — unit tests, no GPU or Docker required
+# Job 2: 单元测试——不需要 GPU 或 Docker，纯 Python 环境即可运行
+# ─────────────────────────────────────────────────────────────────────────────
+  test:
+    name: Unit Tests (pytest)
+    runs-on: ubuntu-latest
+    needs: lint   # Only run if lint passes / 只有代码检查通过才运行测试
+
+    steps:
+      - name: Checkout code / 检出代码
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 / 配置 Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"   # Cache pip dependencies for faster runs / 缓存依赖加速后续运行
+
+      - name: Install test dependencies / 安装测试依赖
+        # Only install lightweight packages needed for unit tests
+        # 只安装单元测试需要的轻量级包，不安装 torch/transformers 等重型依赖
+        run: |
+          pip install pytest pytest-asyncio pydantic pydantic-settings
+
+      - name: Run unit tests / 运行单元测试
+        run: pytest tests/ -v --tb=short
+        env:
+          # Provide dummy env vars so config doesn't fail on missing values
+          # 提供占位环境变量，避免配置读取时报错
+          GPU_WORKER_TARGET: "localhost:50051"
+          REDIS_URL: "redis://localhost:6379/0"
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Job 3: Build Docker images — validates Dockerfiles are still valid
+# Job 3: 构建 Docker 镜像——验证 Dockerfile 没有语法错误，依赖能正常安装
+# Only runs on pushes to main (not on every PR to save CI minutes)
+# 只在 main 分支推送时运行（PR 阶段不运行，节省 CI 时间）
+# ─────────────────────────────────────────────────────────────────────────────
+  build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+    needs: test   # Only build if tests pass / 只有测试通过才构建镜像
+    if: github.ref == 'refs/heads/main'   # Main branch only / 仅 main 分支
+
+    steps:
+      - name: Checkout code / 检出代码
+        uses: actions/checkout@v4
+
+      - name: Build gateway image / 构建 gateway 镜像
+        run: |
+          docker build \
+            -f gateway/Dockerfile \
+            -t bv-tot-gateway:${{ github.sha }} \
+            -t bv-tot-gateway:latest \
+            .
+
+      - name: Build worker image / 构建 worker 镜像
+        run: |
+          docker build \
+            -f worker/Dockerfile \
+            -t bv-tot-worker:${{ github.sha }} \
+            -t bv-tot-worker:latest \
+            .
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Job 4: Publish — push images to GitHub Container Registry (ghcr.io)
+# Job 4: 发布——把镜像推送到 GitHub Container Registry
+# Runs only on main after build passes / 仅 main 分支且 build 通过后运行
+# ─────────────────────────────────────────────────────────────────────────────
+  publish:
+    name: Publish Docker Images
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write    # 需要 write 权限才能推送到 ghcr.io / write needed to push to ghcr.io
+
+    steps:
+      - name: Checkout code / 检出代码
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry / 登录 ghcr.io
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push gateway image / 构建并推送 gateway 镜像
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: gateway/Dockerfile
+          push: true
+          # 同时打 SHA tag（唯一可追溯）和 latest tag（方便引用）
+          # Tag with SHA (traceable) and latest (convenient reference)
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/bv-tot-gateway:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/bv-tot-gateway:latest
+
+      - name: Build and push worker image / 构建并推送 worker 镜像
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: worker/Dockerfile
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository_owner }}/bv-tot-worker:${{ github.sha }}
+            ghcr.io/${{ github.repository_owner }}/bv-tot-worker:latest
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Job 5: Deploy — rolling update to Kubernetes cluster
+# Job 5: 部署——对 K8s 集群做滚动更新
+#
+# 前提 / Prerequisites:
+#   在 GitHub Repo Settings → Secrets 里配置：
+#   Configure in GitHub Repo Settings → Secrets:
+#     KUBE_CONFIG  — base64 of ~/.kube/config  (kubectl 访问集群的凭证)
+#                    base64 of kubeconfig file  (credentials to access K8s cluster)
+#
+# 生产建议 / Production recommendation:
+#   用 ArgoCD 或 Flux 替代手动 kubectl，实现 GitOps 声明式部署。
+#   Use ArgoCD or Flux instead of manual kubectl for GitOps declarative deployment.
+# ─────────────────────────────────────────────────────────────────────────────
+  deploy:
+    name: Deploy to Kubernetes
+    runs-on: ubuntu-latest
+    needs: publish
+    if: github.ref == 'refs/heads/main'
+    environment: production    # GitHub Environment protection rules apply / 保护规则生效
+
+    steps:
+      - name: Checkout code / 检出代码
+        uses: actions/checkout@v4
+
+      - name: Set up kubectl / 配置 kubectl
+        uses: azure/setup-kubectl@v3
+
+      - name: Configure kubeconfig / 写入 kubeconfig
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Update image tags in K8s manifests / 更新镜像 tag
+        # 把 YAML 里的 :latest 替换成本次 SHA tag，确保部署版本可追溯
+        # Replace :latest with SHA tag for traceable deployments
+        run: |
+          sed -i "s|bv-tot-gateway:latest|bv-tot-gateway:${{ github.sha }}|g" \
+            infra/k8s/gateway/deployment.yaml
+          sed -i "s|bv-tot-worker:latest|bv-tot-worker:${{ github.sha }}|g" \
+            infra/k8s/worker/deployment.yaml
+          # 替换占位符 YOUR_ORG 为实际 org / Replace YOUR_ORG placeholder
+          sed -i "s|YOUR_ORG|${{ github.repository_owner }}|g" \
+            infra/k8s/gateway/deployment.yaml \
+            infra/k8s/worker/deployment.yaml
+
+      - name: Apply K8s manifests (Kustomize) / 应用 K8s 配置
+        run: |
+          kubectl apply -k infra/k8s/
+          # 等待 gateway 滚动更新完成（最多等 5 分钟）
+          # Wait for gateway rollout to complete (max 5 minutes)
+          kubectl rollout status deployment/gateway -n bvtot --timeout=300s
+          kubectl rollout status deployment/worker  -n bvtot --timeout=300s
+
+      - name: Smoke test — verify /health / 冒烟测试——验证健康检查
+        run: |
+          # 等 Pod 就绪后发送健康检查请求
+          # Send health check after pods are ready
+          sleep 10
+          kubectl run smoke-test --rm -i --restart=Never \
+            --image=curlimages/curl:latest \
+            -n bvtot \
+            -- curl -f http://gateway.bvtot.svc.cluster.local:8000/health

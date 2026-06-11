@@ -1,0 +1,219 @@
+# BV-ToT KubeRay 集群定义 / KubeRay Cluster Definition
+#
+# KubeRay 是 Ray 在 K8s 上的官方 Operator。
+# KubeRay is the official Operator for running Ray on Kubernetes.
+#
+# Ray 与 K8s 职责划分 / Division of responsibility:
+#   K8s  — 容器生命周期（创建/删除 Pod、滚动更新、健康检查）
+#            Container lifecycle (Pod create/delete, rolling update, health checks)
+#   Ray  — Python 任务调度（把 BV-ToT 的3个验证器分配到多 GPU，并行执行）
+#            Python task scheduling (distribute 3 verifiers across GPUs, run in parallel)
+#
+# 安装前置条件 / Prerequisites:
+#   1. 安装 KubeRay Operator（集群级别，只需安装一次）
+#      Install KubeRay Operator (cluster-level, install once):
+#        helm repo add kuberay https://ray-project.github.io/kuberay-helm/
+#        helm install kuberay-operator kuberay/kuberay-operator --version 1.1.1
+#   2. 然后 apply 本文件即可 / Then apply this file:
+#        kubectl apply -f infra/k8s/ray/ray-cluster.yaml
+#
+# 集群拓扑 / Cluster topology:
+#   ┌─────────────────────────────────┐
+#   │  Head Node  (CPU only)          │  ← 调度器、GCS、Dashboard / Scheduler, GCS, Dashboard
+#   │  1 CPU / 4Gi RAM               │
+#   └─────────────────────────────────┘
+#              ↓ submits tasks
+#   ┌─────────────────────────────────┐
+#   │  Worker Group  (GPU nodes)      │  ← 运行3个验证器 + vLLM
+#   │  min 1 → max 4 pods            │     Run 3 verifiers + vLLM
+#   │  each: 4 CPU / 16Gi / 1 GPU    │
+#   └─────────────────────────────────┘
+# ─────────────────────────────────────────────────────────────────────────────
+
+apiVersion: ray.io/v1
+kind: RayCluster
+metadata:
+  name: bvtot-ray-cluster
+  namespace: bvtot
+  labels:
+    app: bvtot-ray
+spec:
+  # Ray 版本必须与 requirements.txt 里的 ray 包版本一致
+  # Ray version must match the ray package version in requirements.txt
+  rayVersion: "2.10.0"
+
+  # ── Head Node 配置 / Head node configuration ─────────────────────────────
+  # Head node 负责：调度任务、管理全局控制状态（GCS）、托管 Ray Dashboard
+  # Head node is responsible for: scheduling, Global Control State (GCS), Ray Dashboard
+  headGroupSpec:
+    rayStartParams:
+      # dashboard-host 必须设为 0.0.0.0，否则 K8s Service 无法转发
+      # dashboard-host must be 0.0.0.0 so K8s Service can proxy it
+      dashboard-host: "0.0.0.0"
+      # num-cpus=0 防止任务被调度到 head node（head 只做调度，不做计算）
+      # num-cpus=0 prevents tasks being scheduled on head (head schedules, doesn't compute)
+      num-cpus: "0"
+
+    template:
+      spec:
+        containers:
+          - name: ray-head
+            image: rayproject/ray:2.10.0-py310
+            ports:
+              - containerPort: 6379   # GCS Server（Ray 内部通信）/ internal Ray communication
+                name: gcs
+              - containerPort: 8265   # Ray Dashboard UI
+                name: dashboard
+              - containerPort: 10001  # Ray Client（客户端连接）/ client connection
+                name: client
+              - containerPort: 8000   # Ray Serve HTTP endpoint（BV-ToT 推理 API）
+                name: serve
+
+            resources:
+              requests:
+                cpu: "1"
+                memory: "4Gi"
+              limits:
+                cpu: "2"
+                memory: "4Gi"
+
+            env:
+              # 从 K8s ConfigMap 读取配置 / Read config from K8s ConfigMap
+              - name: REDIS_URL
+                valueFrom:
+                  configMapKeyRef:
+                    name: bvtot-config
+                    key: REDIS_URL
+              - name: MLFLOW_TRACKING_URI
+                valueFrom:
+                  configMapKeyRef:
+                    name: bvtot-config
+                    key: MLFLOW_TRACKING_URI
+              - name: S3_ENDPOINT
+                valueFrom:
+                  configMapKeyRef:
+                    name: bvtot-config
+                    key: S3_ENDPOINT
+              - name: S3_BUCKET
+                valueFrom:
+                  configMapKeyRef:
+                    name: bvtot-config
+                    key: S3_BUCKET
+
+  # ── Worker Group 配置 / Worker group configuration ───────────────────────
+  # Worker group 运行实际的 Ray Serve 推理 + 验证任务
+  # Worker group runs the actual Ray Serve inference + verification tasks
+  workerGroupSpecs:
+    - groupName: gpu-workers
+      replicas: 1            # 默认启动数量 / default replica count
+      minReplicas: 1         # 自动缩容最小值 / autoscale min
+      maxReplicas: 4         # 自动扩容最大值 / autoscale max
+
+      rayStartParams:
+        # worker 节点把 GPU 资源注册给 Ray 调度器
+        # worker node registers GPU resource with Ray scheduler
+        num-gpus: "1"
+
+      template:
+        spec:
+          # 把 Pod 调度到有 GPU 的节点上 / Schedule Pod onto GPU nodes
+          nodeSelector:
+            accelerator: nvidia-gpu
+
+          # GPU 节点通常有 taint，需要 toleration 才能调度上去
+          # GPU nodes often have taints; toleration allows scheduling
+          tolerations:
+            - key: nvidia.com/gpu
+              operator: Exists
+              effect: NoSchedule
+
+          containers:
+            - name: ray-worker
+              image: rayproject/ray:2.10.0-py310-gpu   # 带 CUDA 的 Ray 镜像 / Ray image with CUDA
+              resources:
+                requests:
+                  cpu: "4"
+                  memory: "16Gi"
+                  nvidia.com/gpu: "1"
+                limits:
+                  cpu: "4"
+                  memory: "16Gi"
+                  nvidia.com/gpu: "1"   # 每个 worker Pod 独占 1 块 GPU / each worker Pod gets 1 GPU
+
+              env:
+                - name: REDIS_URL
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: REDIS_URL
+                - name: MLFLOW_TRACKING_URI
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: MLFLOW_TRACKING_URI
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: S3_ENDPOINT
+                - name: S3_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: S3_BUCKET
+                - name: USE_VLLM
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: USE_VLLM
+
+              # 模型权重持久化存储（vLLM 需要）/ Persistent storage for model weights (vLLM)
+              volumeMounts:
+                - name: model-weights
+                  mountPath: /models
+
+          volumes:
+            - name: model-weights
+              persistentVolumeClaim:
+                claimName: model-weights-pvc
+
+---
+# Ray Dashboard Service — 让 K8s Ingress 能把流量转发到 Dashboard
+# Expose Ray Dashboard so K8s Ingress can route traffic to it
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-dashboard
+  namespace: bvtot
+  labels:
+    app: bvtot-ray
+spec:
+  selector:
+    # KubeRay 给 head node Pod 打的标签 / label KubeRay adds to head pod
+    ray.io/cluster: bvtot-ray-cluster
+    ray.io/node-type: head
+  ports:
+    - name: dashboard
+      port: 8265
+      targetPort: 8265
+  type: ClusterIP
+
+---
+# Ray Serve Service — gateway 通过这个 Service 调用 BV-ToT 推理
+# Ray Serve Service — gateway calls BV-ToT inference through this Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: ray-serve
+  namespace: bvtot
+  labels:
+    app: bvtot-ray
+spec:
+  selector:
+    ray.io/cluster: bvtot-ray-cluster
+    ray.io/node-type: head
+  ports:
+    - name: serve
+      port: 8001        # 外部访问端口 / external port
+      targetPort: 8000  # Ray Serve 内部端口 / Ray Serve internal port
+  type: ClusterIP

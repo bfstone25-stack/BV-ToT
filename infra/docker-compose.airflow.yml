@@ -1,0 +1,157 @@
+# ════════════════════════════════════════════════════════════════════════════════
+# BV-ToT Airflow 服务编排 / Airflow Service Orchestration
+#
+# 独立于主 docker-compose.yml，按需启动，避免影响主推理服务。
+# Separate from main docker-compose.yml — start on demand to avoid impacting
+# the main inference services.
+#
+# 启动方式 / How to start:
+#   cd infra
+#   # 首次运行：初始化数据库
+#   # First run: initialize the database
+#   docker compose -f docker-compose.airflow.yml --env-file ../.env run --rm airflow-init
+#
+#   # 启动所有 Airflow 服务
+#   # Start all Airflow services
+#   docker compose -f docker-compose.airflow.yml --env-file ../.env up -d
+#
+# 访问 Airflow UI / Access Airflow UI:
+#   http://localhost:8080   账号/密码 / login: admin / admin
+#
+# 服务列表 / Services:
+#   airflow-db         → PostgreSQL 元数据库 / Airflow metadata database
+#   airflow-webserver  → Airflow UI (port 8080)
+#   airflow-scheduler  → DAG 调度器 / DAG scheduler
+#   airflow-init       → 一次性初始化容器 / One-shot init container
+# ════════════════════════════════════════════════════════════════════════════════
+version: "3.8"
+
+# ── 共享配置 / Shared configuration (YAML anchor) ────────────────────────────
+# 用 YAML anchor 避免重复写相同的环境变量和卷挂载
+# YAML anchor avoids repeating env vars and volume mounts across services
+x-airflow-common:
+  &airflow-common
+  build:
+    context: ..
+    dockerfile: airflow/Dockerfile
+  environment:
+    &airflow-common-env
+    # ── Airflow 核心设置 / Airflow core settings ──────────────────────────
+    # LocalExecutor: 在 scheduler 进程内并发运行任务，不需要额外 worker
+    # LocalExecutor: runs tasks concurrently inside the scheduler process
+    AIRFLOW__CORE__EXECUTOR:                    LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN:        postgresql+psycopg2://airflow:airflow@airflow-db/airflow
+    AIRFLOW__CORE__FERNET_KEY:                  ""
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+    AIRFLOW__CORE__LOAD_EXAMPLES:               "false"
+    AIRFLOW__WEBSERVER__EXPOSE_CONFIG:          "true"  # 开发环境可见配置 / Show config in dev
+    AIRFLOW__WEBSERVER__SECRET_KEY:             "bvtot-dev-secret"
+
+    # ── BV-ToT 项目配置（注入给 DAG 使用）/ BV-ToT config (injected into DAGs) ─
+    # 这些变量与主 docker-compose.yml 里的变量名完全相同，方便统一管理
+    # Same variable names as main docker-compose.yml for consistency
+    MLFLOW_TRACKING_URI:          ${MLFLOW_TRACKING_URI:-http://mlflow:5000}
+    S3_ENDPOINT:                  ${S3_ENDPOINT:-http://minio:9000}
+    S3_BUCKET:                    ${S3_BUCKET:-bvtot-lake}
+    S3_ACCESS_KEY:                ${S3_ACCESS_KEY:-}
+    S3_SECRET_KEY:                ${S3_SECRET_KEY:-}
+    SPARK_MASTER:                 ${SPARK_MASTER:-local[*]}
+    # gateway-node 是主 docker-compose 里的服务名 / service name from main compose
+    GATEWAY_URL:                  ${GATEWAY_URL:-http://gateway-node:8000}
+
+    # ── 评估参数 / Eval parameters ──────────────────────────────────────
+    BVTOT_MAX_EVAL_SAMPLES:       ${BVTOT_MAX_EVAL_SAMPLES:-10}
+    BVTOT_EVAL_TIMEOUT:           ${BVTOT_EVAL_TIMEOUT:-120}
+    BVTOT_PROMOTION_THRESHOLD:    ${BVTOT_PROMOTION_THRESHOLD:-0.02}
+    BVTOT_MIN_SUCCESS_RATE:       ${BVTOT_MIN_SUCCESS_RATE:-0.7}
+
+  volumes:
+    # DAG 文件挂载：宿主机改了 DAG 代码后容器立刻生效，不需要重建镜像
+    # DAG hot-reload: edits to DAG files on host are reflected immediately
+    - ../airflow/dags:/opt/airflow/dags
+    # Airflow 运行日志 / Airflow task execution logs
+    - ../airflow/logs:/opt/airflow/logs
+    # 挂载整个项目根目录，让 DAG 可以 import common.* 等模块
+    # Mount project root so DAGs can import common.* etc.
+    - ..:/opt/airflow/project:ro
+
+  user: "${AIRFLOW_UID:-50000}:0"
+  depends_on:
+    airflow-db:
+      condition: service_healthy
+
+
+services:
+
+  # ── Airflow 元数据库 / Airflow metadata database ──────────────────────────
+  # 存储 DAG runs、task 状态、XCom 等 Airflow 内部状态
+  # Stores DAG runs, task state, XComs and other Airflow internal state
+  airflow-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER:     airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB:       airflow
+    volumes:
+      - airflow-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "airflow"]
+      interval: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Airflow 初始化（一次性）/ Airflow init (one-shot) ────────────────────
+  # 建库、创建默认管理员账号，然后自动退出（exit 0）
+  # Creates DB schema, creates default admin user, then exits
+  airflow-init:
+    <<: *airflow-common
+    command: >
+      bash -c "
+        airflow db migrate &&
+        airflow users create
+          --username admin
+          --firstname BV-ToT
+          --lastname Admin
+          --role Admin
+          --email admin@bvtot.local
+          --password admin &&
+        echo 'Airflow init complete / 初始化完成'
+      "
+    environment:
+      <<: *airflow-common-env
+      _AIRFLOW_DB_MIGRATE: "true"
+      _AIRFLOW_WWW_USER_CREATE: "true"
+
+  # ── Airflow Web UI / Airflow 管理界面 ────────────────────────────────────
+  # 访问地址 / Access: http://localhost:8080  账号/密码 admin/admin
+  airflow-webserver:
+    <<: *airflow-common
+    command: webserver
+    ports:
+      - "8080:8080"   # Airflow UI
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:8080/health"]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+  # ── Airflow 调度器 / Airflow scheduler ───────────────────────────────────
+  # 持续扫描 DAG 文件，按调度计划触发任务；LocalExecutor 直接在这个进程里运行任务
+  # Continuously scans DAG files and triggers tasks; LocalExecutor runs them inline
+  airflow-scheduler:
+    <<: *airflow-common
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\""]
+      interval: 10s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped
+
+
+# ── 持久化卷 / Persistent volumes ─────────────────────────────────────────
+volumes:
+  airflow-db-data:
+    # PostgreSQL 数据持久化，容器重启后 DAG 运行历史不丢失
+    # Persists Airflow DB across container restarts

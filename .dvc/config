@@ -1,0 +1,38 @@
+# DVC configuration / DVC 数据版本控制配置
+#
+# What is DVC? / DVC 是什么？
+#   DVC (Data Version Control) tracks large data files and ML artifacts the
+#   same way Git tracks code — you commit a small .dvc pointer file to Git,
+#   while the actual data lives in remote storage (here: MinIO).
+#
+#   DVC 像 Git 管理代码一样管理大型数据文件和模型文件。
+#   你只需把小的 .dvc 指针文件提交到 Git，
+#   实际的数据文件存在远端存储里（这里用 MinIO）。
+#
+# Why do we need it? / 为什么需要它？
+#   The Vl (logical consistency verifier) relies on synthetic training data.
+#   DVC ensures every team member can reproduce the exact dataset used to
+#   train any given model version.
+#
+#   Vl（逻辑一致性验证器）依赖合成数据训练。
+#   DVC 确保团队每个人都能复现任意模型版本对应的精确训练数据集。
+#
+# Setup instructions / 使用方法：
+#   pip install dvc dvc-s3
+#   dvc remote add -d minio s3://bvtot-lake/dvc-store
+#   dvc remote modify minio endpointurl http://localhost:9000
+#   dvc remote modify minio access_key_id minioadmin
+#   dvc remote modify minio secret_access_key minioadmin
+
+[core]
+    # Default remote storage backend / 默认远端存储
+    remote = minio
+
+['remote "minio"']
+    # MinIO bucket used as DVC storage / 用作 DVC 存储的 MinIO bucket
+    url = s3://bvtot-lake/dvc-store
+    endpointurl = http://localhost:9000
+    # Credentials are read from environment variables in CI
+    # CI 环境中从环境变量读取密钥，本地开发时直接写在这里
+    access_key_id = minioadmin
+    secret_access_key = minioadmin

@@ -1,0 +1,34 @@
+# Kustomize 入口：kubectl apply -k infra/k8s/
+# Kustomize entry point: kubectl apply -k infra/k8s/
+#
+# 按顺序部署 / Deployment order:
+#   1. namespace（必须最先）/ namespace (must be first)
+#   2. configmap / secrets（其他资源依赖）/ configs and secrets (dependencies)
+#   3. infra（Redis/MinIO/MLflow/Jaeger）/ infrastructure services
+#   4. worker（GPU 推理）/ GPU inference worker
+#   5. gateway（FastAPI + HPA）/ FastAPI gateway
+#   6. ingress（外部入口）/ external ingress
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - configmap.yaml
+  - secrets.yaml
+  - services/statefulsets.yaml
+  - worker/deployment.yaml
+  - gateway/deployment.yaml
+  - ingress.yaml
+  # ── KubeRay 集群 + Dashboard/Serve 服务 / KubeRay cluster + Dashboard/Serve services ──
+  # 前提：集群里已安装 KubeRay Operator（helm install kuberay-operator ...）
+  # Prerequisite: KubeRay Operator installed in cluster (helm install kuberay-operator ...)
+  - ray/ray-cluster.yaml
+  # RayJob（按需手动触发，不随主部署自动创建）/ RayJob (manual trigger, not auto-created)
+  # 评测时单独 apply：kubectl apply -f infra/k8s/ray/ray-job-benchmark.yaml
+  # Apply separately for benchmark runs: kubectl apply -f infra/k8s/ray/ray-job-benchmark.yaml
+
+# 给所有资源统一加标签，方便 kubectl get all -l app.kubernetes.io/part-of=bvtot
+# Add uniform labels to all resources for easy filtering
+commonLabels:
+  app.kubernetes.io/part-of: bvtot
+  app.kubernetes.io/managed-by: kustomize

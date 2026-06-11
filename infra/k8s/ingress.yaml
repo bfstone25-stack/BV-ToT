@@ -1,0 +1,91 @@
+# ══════════════════════════════════════════════════════════════════════════════
+# Ingress：外部流量入口（需要集群安装 ingress-nginx）
+# Ingress: external traffic entry (requires ingress-nginx in cluster)
+#
+# 安装 ingress-nginx / Install ingress-nginx:
+#   kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/cloud/deploy.yaml
+#
+# 路由规则 / Routing rules:
+#   api.yourdomain.com/         → gateway:8000  (推理 API / reasoning API)
+#   mlflow.yourdomain.com/      → mlflow:5000   (实验追踪 / experiment tracking)
+#   grafana.yourdomain.com/     → grafana:3000  (指标可视化 / metrics dashboards)
+#   jaeger.yourdomain.com/      → jaeger:16686  (链路追踪 / distributed tracing)
+#   minio.yourdomain.com/       → minio:9001    (对象存储控制台 / object storage console)
+# ══════════════════════════════════════════════════════════════════════════════
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: bvtot-ingress
+  namespace: bvtot
+  annotations:
+    kubernetes.io/ingress.class: "nginx"
+    # HTTPS 自动申请证书（需要 cert-manager）/ Auto-provision TLS cert (requires cert-manager)
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+    # 请求体最大 50MB（图片上传）/ Max request body 50MB (for image uploads)
+    nginx.ingress.kubernetes.io/proxy-body-size: "50m"
+    # 推理请求超时 120s（ToT 搜索较慢）/ Reasoning timeout 120s (ToT search is slow)
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+    # Rate limiting：每个 IP 每分钟最多 30 个请求（Nginx 层额外防护）
+    # Rate limiting: max 30 req/min per IP (Nginx-level defense in depth)
+    nginx.ingress.kubernetes.io/limit-rps: "30"
+spec:
+  tls:
+    - hosts:
+        - api.yourdomain.com
+        - mlflow.yourdomain.com
+        - grafana.yourdomain.com
+        - jaeger.yourdomain.com
+        - minio-console.yourdomain.com
+      secretName: bvtot-tls-cert    # cert-manager 自动填充 / auto-populated by cert-manager
+  rules:
+    - host: api.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: gateway
+                port:
+                  number: 8000
+    - host: mlflow.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: mlflow
+                port:
+                  number: 5000
+    - host: grafana.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000
+    - host: jaeger.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: jaeger
+                port:
+                  number: 16686
+    - host: minio-console.yourdomain.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: minio
+                port:
+                  number: 9001

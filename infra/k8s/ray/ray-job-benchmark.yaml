@@ -1,0 +1,132 @@
+# BV-ToT 批量评测 RayJob / Batch Benchmark Evaluation RayJob
+#
+# RayJob 是 KubeRay 提供的"一次性任务"抽象：
+# RayJob is a one-shot task abstraction provided by KubeRay:
+#
+#   用法 / Usage:
+#     kubectl apply -f infra/k8s/ray/ray-job-benchmark.yaml
+#     kubectl logs -n bvtot -l batch.kubernetes.io/job-name=bvtot-benchmark-eval --follow
+#
+#   触发时机 / When to run:
+#     - 发布新版本模型后，跑全量基准评测 / After releasing a new model version
+#     - Airflow DAG 自动触发 / Triggered automatically by Airflow DAG
+#
+# 与 RayCluster 的关系 / Relationship to RayCluster:
+#   RayJob 会临时创建一个独立的小 Ray 集群（与线上 bvtot-ray-cluster 隔离），
+#   任务跑完后自动删除，不占用线上推理资源。
+#   RayJob creates an isolated temporary Ray cluster for the task, then auto-deletes
+#   it when done — no impact on the production inference cluster.
+# ─────────────────────────────────────────────────────────────────────────────
+
+apiVersion: ray.io/v1
+kind: RayJob
+metadata:
+  name: bvtot-benchmark-eval
+  namespace: bvtot
+  labels:
+    app: bvtot-benchmark
+spec:
+  # 任务完成后多久删除 RayCluster（秒）/ How long after completion to delete cluster
+  # 设为 86400（24小时）方便查看日志，生产可调短
+  # 86400s (24h) gives time to inspect logs; reduce in production
+  ttlSecondsAfterFinished: 86400
+
+  # 主任务入口 / Main task entrypoint
+  # 在 Ray 头节点上执行的命令，会把批量评测 Python 脚本提交到 Ray 集群
+  # Command executed on head node; submits batch eval script to Ray workers
+  entrypoint: >
+    python -m scripts.run_benchmark_eval
+    --datasets vqav2 gqa textcaps docvqa chartqa ai2d mathvista scienceqa
+    --max-samples 500
+    --output-prefix s3://bvtot-lake/eval-results
+
+  # 等待任务完成的最长时间（秒）/ Max time to wait for job completion
+  # 8 个数据集 × 500 样本 × ~2s/样本 ≈ 2.2 小时，设 3 小时余量
+  # 8 datasets × 500 samples × ~2s each ≈ 2.2h; 3h gives margin
+  activeDeadlineSeconds: 10800
+
+  # 任务运行的 Ray 集群配置（临时集群，独立于线上）
+  # Ray cluster config for this job (temporary, isolated from production)
+  rayClusterSpec:
+    rayVersion: "2.10.0"
+
+    headGroupSpec:
+      rayStartParams:
+        dashboard-host: "0.0.0.0"
+        num-cpus: "0"   # head 只调度，不做计算 / head schedules, doesn't compute
+      template:
+        spec:
+          containers:
+            - name: ray-head
+              image: rayproject/ray:2.10.0-py310
+              resources:
+                limits:
+                  cpu: "2"
+                  memory: "4Gi"
+              env:
+                - name: S3_ENDPOINT
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: S3_ENDPOINT
+                - name: S3_BUCKET
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: S3_BUCKET
+                - name: MLFLOW_TRACKING_URI
+                  valueFrom:
+                    configMapKeyRef:
+                      name: bvtot-config
+                      key: MLFLOW_TRACKING_URI
+
+    workerGroupSpecs:
+      - groupName: eval-gpu-workers
+        replicas: 2          # 2 个 GPU worker 并行跑评测 / 2 GPU workers run eval in parallel
+        minReplicas: 1
+        maxReplicas: 8
+
+        rayStartParams:
+          num-gpus: "1"
+
+        template:
+          spec:
+            nodeSelector:
+              accelerator: nvidia-gpu
+            tolerations:
+              - key: nvidia.com/gpu
+                operator: Exists
+                effect: NoSchedule
+            containers:
+              - name: ray-worker
+                image: rayproject/ray:2.10.0-py310-gpu
+                resources:
+                  limits:
+                    cpu: "4"
+                    memory: "16Gi"
+                    nvidia.com/gpu: "1"
+                env:
+                  - name: S3_ENDPOINT
+                    valueFrom:
+                      configMapKeyRef:
+                        name: bvtot-config
+                        key: S3_ENDPOINT
+                  - name: S3_BUCKET
+                    valueFrom:
+                      configMapKeyRef:
+                        name: bvtot-config
+                        key: S3_BUCKET
+                  - name: MLFLOW_TRACKING_URI
+                    valueFrom:
+                      configMapKeyRef:
+                        name: bvtot-config
+                        key: MLFLOW_TRACKING_URI
+                  - name: USE_VLLM
+                    value: "true"
+                volumeMounts:
+                  - name: model-weights
+                    mountPath: /models
+            volumes:
+              - name: model-weights
+                persistentVolumeClaim:
+                  claimName: model-weights-pvc

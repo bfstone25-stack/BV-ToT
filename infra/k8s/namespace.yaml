@@ -1,0 +1,9 @@
+# BV-ToT 命名空间 / Namespace
+# 所有 BV-ToT 资源隔离在 bvtot 命名空间，避免与其他应用冲突。
+# All BV-ToT resources isolated in the bvtot namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: bvtot
+  labels:
+    app.kubernetes.io/part-of: bvtot

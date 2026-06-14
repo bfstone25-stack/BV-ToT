@@ -4,7 +4,13 @@ WORKDIR /app
 
 # Install a minimal dependency set for the CPU-bound gateway.
 COPY requirements.txt .
-RUN pip install --no-cache-dir fastapi uvicorn redis pydantic pydantic-settings langgraph grpcio protobuf boto3
+RUN pip install --no-cache-dir fastapi uvicorn redis pydantic pydantic-settings \
+    langgraph grpcio protobuf boto3 aiohttp mlflow \
+    opentelemetry-api opentelemetry-sdk \
+    opentelemetry-exporter-otlp-proto-grpc \
+    opentelemetry-instrumentation-fastapi \
+    opentelemetry-instrumentation-grpc \
+    prometheus-client
 
 COPY common/ /app/common/
 COPY gateway/ /app/gateway/

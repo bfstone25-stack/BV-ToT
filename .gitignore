@@ -18,6 +18,9 @@ build/
 # ── Local data / 本地数据目录 ─────────────────────────────────────────────────
 data/
 infra/minio-data/
+# MinIO persistent storage — images are large, managed by MinIO not git
+# MinIO 持久化存储——图片体积大，由 MinIO 管理，不进 git
+minio-data/
 
 # ── Runtime directories (generated at startup, never commit) ─────────────────
 # ── 运行时目录（服务启动后自动生成，不应提交到 git）─────────────────────────

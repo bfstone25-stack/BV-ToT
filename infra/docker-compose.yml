@@ -1,91 +1,17 @@
-# ═══════════════════════════════════════════════════════════════════════════════
-# BV-ToT — Docker Compose service definitions
-# BV-ToT — Docker Compose 服务定义
+# BV-ToT docker-compose — project-specific services only.
+# Shared infra (Redis, MinIO, MLflow, Grafana, Prometheus, Jaeger,
+# Jenkins, Airflow) lives in ~/Projects/shared-infra.
 #
-# How to run / 如何启动：
-#   1. cp .env.example .env   (then edit .env with real values / 填入真实配置)
-#   2. docker compose --env-file .env up -d
-#
-# All secrets come from the .env file — never hardcoded here.
-# 所有密钥来自 .env 文件，这里不硬编码任何密码。
-#
-# Service map / 服务一览：
-#   minio          → object storage (local dev S3) / 对象存储（本地 S3 替代品）
-#   redis          → verifier result cache         / 验证器结果缓存
-#   vllm-server    → LLaVA model serving           / 模型推理服务
-#   worker-node    → gRPC inference worker          / gRPC 推理 worker
-#   gateway-node   → FastAPI reasoning API          / FastAPI 推理接口
-#   nginx          → reverse proxy + rate limiting  / 反向代理 + 限流
-#   jaeger         → distributed tracing UI         / 链路追踪可视化
-#   prometheus     → metrics collection             / 指标采集
-#   grafana        → metrics dashboards             / 指标看板
-#   mlflow         → experiment tracking            / 实验追踪
-# ═══════════════════════════════════════════════════════════════════════════════
+# Isolation in shared services:
+#   Redis  → DB 3
+#   MinIO  → bucket: bvtot
+#   MLflow → experiment: bvtot
+#   Jaeger → service name prefix: bvtot
 version: "3.8"
 
 services:
 
-  # ── Object storage / 对象存储 ───────────────────────────────────────────────
-  # MinIO is S3-compatible — swap it for real AWS S3 or GCS in production by
-  # changing S3_ENDPOINT and S3_ACCESS/SECRET_KEY in your .env file.
-  # MinIO 兼容 S3 协议——生产环境只需在 .env 里换掉 S3_ENDPOINT 和密钥，
-  # 就能无缝切换到 AWS S3 或 GCS，代码不用改。
-  minio:
-    image: minio/minio
-    command: server /data --console-address ":9001"
-    ports:
-      - "9000:9000"
-      - "9001:9001"      # MinIO web console / MinIO 管理界面
-    environment:
-      # Credentials come from .env — never hardcoded here
-      # 密钥来自 .env 文件，这里用 ${VAR} 引用，不直接写死
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?err_minio_user_not_set}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?err_minio_password_not_set}
-    volumes:
-      - ./minio-data:/data
-    healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-
-  minio-setup:
-    image: minio/mc
-    depends_on:
-      minio:
-        condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      echo 'Waiting for MinIO / 等待 MinIO 就绪...' &&
-      mc alias set local http://minio:9000 ${MINIO_ROOT_USER} ${MINIO_ROOT_PASSWORD} &&
-      echo 'Creating bucket / 创建存储桶...' &&
-      mc mb -p local/${S3_BUCKET:-bvtot-lake} || true &&
-      echo 'Done / 完成'
-      "
-
-  # ── Cache / 缓存 ────────────────────────────────────────────────────────────
-  # Redis caches verifier results so repeated (image, hypothesis) pairs
-  # don't need a full GPU call. Same Redis protocol works with GCP Memorystore.
-  # Redis 缓存验证器结果，相同的 (图片, 假设) 组合第二次不需要调用 GPU。
-  # 和 GCP Memorystore 协议完全相同，生产环境只需换 REDIS_URL 即可。
-  redis:
-    image: redis:7-alpine
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  # ── Model serving / 模型推理服务 ────────────────────────────────────────────
-  # vLLM serves LLaVA with PagedAttention, allowing all ToT branches to share
-  # the same KV Cache in VRAM, which dramatically reduces GPU memory usage.
-  # vLLM 用 PagedAttention 运行 LLaVA，所有推理分支共享同一块 KV Cache，
-  # 大幅降低显存占用并提升并发吞吐量。
-  #
-  # GCP: replace this with Vertex AI Model Garden endpoint to skip GPU management.
-  # GCP 上可以用 Vertex AI Model Garden 直接托管 LLaVA，省去 GPU 节点管理。
+  # ── vLLM model server ─────────────────────────────────────────────────────
   vllm-server:
     image: vllm/vllm-openai:latest
     command: >
@@ -106,161 +32,59 @@ services:
     volumes:
       - ~/.cache/huggingface:/root/.cache/huggingface
 
-  # ── gRPC inference worker / gRPC 推理 worker ────────────────────────────────
-  # Stateless gRPC server — with USE_VLLM=true it holds no GPU memory itself,
-  # it just routes requests to the vLLM server above.
-  # 无状态的 gRPC 服务——USE_VLLM=true 时它本身不占用 GPU 显存，
-  # 只是把请求转发给上面的 vLLM 服务。
+  # ── gRPC inference worker ─────────────────────────────────────────────────
   worker-node:
     build:
       context: ..
       dockerfile: worker/Dockerfile
-    depends_on:
-      - vllm-server
+    depends_on: [vllm-server]
     environment:
       - GPU_WORKER_TARGET=0.0.0.0:50051
-      - S3_ENDPOINT=${S3_ENDPOINT:-http://minio:9000}
-      - S3_BUCKET=${S3_BUCKET:-bvtot-lake}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:?err_s3_key_not_set}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:?err_s3_secret_not_set}
+      - S3_ENDPOINT=${S3_ENDPOINT:-http://host.docker.internal:9000}
+      - S3_BUCKET=${S3_BUCKET:-bvtot}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
       - USE_VLLM=${USE_VLLM:-true}
-      - VLLM_ENDPOINT=${VLLM_ENDPOINT:-http://vllm-server:8080}
-      - VLLM_MODEL=${VLLM_MODEL:-llava-hf/llava-1.5-7b-hf}
+      - VLLM_ENDPOINT=http://vllm-server:8080
     expose:
-      - "50051"           # Internal only — not exposed to host / 仅容器内网使用
+      - "50051"
     volumes:
-      - /home/frankstone/Pictures:/images   # Host image folder / 宿主机图片目录
+      - /home/frankstone/Pictures:/images
 
-  # ── FastAPI gateway / FastAPI 推理网关 ───────────────────────────────────────
-  # Receives HTTP requests, runs the LangGraph ToT search, returns answers.
-  # 接收 HTTP 请求，运行 LangGraph ToT 搜索，返回推理答案。
-  # Port 8000 is internal only — external traffic enters through NGINX on port 80.
-  # 8000 端口仅容器内网使用，外部流量通过下面的 NGINX 进入。
+  # ── FastAPI gateway ───────────────────────────────────────────────────────
   gateway-node:
     build:
       context: ..
       dockerfile: gateway/Dockerfile
+    ports:
+      - "8004:8000"   # Prometheus metrics → shared prometheus scrapes :8004
     environment:
       - GPU_WORKER_TARGET=worker-node:50051
-      - REDIS_URL=${REDIS_URL:-redis://redis:6379/0}
-      - S3_ENDPOINT=${S3_ENDPOINT:-http://minio:9000}
-      - S3_BUCKET=${S3_BUCKET:-bvtot-lake}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:?err_s3_key_not_set}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:?err_s3_secret_not_set}
-      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://mlflow:5000}
-      - MLFLOW_EXPERIMENT=${MLFLOW_EXPERIMENT:-bvtot-reasoning}
-      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://jaeger:4317}
-      - ENV=${ENV:-local}
-    depends_on:
-      - worker-node
-      - redis
-      - minio
-    expose:
-      - "8000"
+      - REDIS_URL=${REDIS_URL:-redis://host.docker.internal:6379/3}
+      - S3_ENDPOINT=${S3_ENDPOINT:-http://host.docker.internal:9000}
+      - S3_BUCKET=${S3_BUCKET:-bvtot}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}
+      - MLFLOW_TRACKING_URI=${MLFLOW_TRACKING_URI:-http://host.docker.internal:5000}
+      - MLFLOW_EXPERIMENT=${MLFLOW_EXPERIMENT:-bvtot}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://host.docker.internal:4317}
+    depends_on: [worker-node]
 
-  # ── Reverse proxy / 反向代理 ─────────────────────────────────────────────────
-  # NGINX sits in front of FastAPI and handles: rate limiting, request buffering,
-  # timeout control, and X-Forwarded-For header injection.
-  # NGINX 在 FastAPI 前面负责：限流、请求缓冲、超时控制和真实 IP 透传。
-  # External clients connect here (port 80), NOT directly to gateway (8000).
-  # 外部客户端访问 80 端口，不直接访问 gateway 的 8000 端口。
-  #
-  # GCP: replace with Cloud Load Balancing + Cloud Armor for production.
-  # GCP 生产环境可以换成 Cloud Load Balancing + Cloud Armor。
+  # ── NGINX reverse proxy ───────────────────────────────────────────────────
   nginx:
     image: nginx:1.25-alpine
     ports:
       - "80:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
-    depends_on:
-      - gateway-node
+    depends_on: [gateway-node]
 
-  # ── Spark ETL worker / Spark 数据处理 ───────────────────────────────────────
+  # ── Spark ETL ─────────────────────────────────────────────────────────────
   spark-worker:
     build:
       context: ..
       dockerfile: data_ops/Dockerfile
     environment:
-      - S3_ENDPOINT=${S3_ENDPOINT:-http://minio:9000}
-      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-}
-      - S3_SECRET_KEY=${S3_SECRET_KEY:-}
-    depends_on:
-      - minio
-
-  # ── Distributed tracing / 链路追踪 ──────────────────────────────────────────
-  # Jaeger receives span data from the gateway and visualizes call chains.
-  # Access: http://localhost:16686
-  # Jaeger 接收 gateway 发来的 span 数据，提供可视化调用链界面。
-  # 访问地址：http://localhost:16686
-  #
-  # GCP: replace with Cloud Trace (set OTEL_EXPORTER_OTLP_ENDPOINT accordingly)
-  # GCP 上用 Cloud Trace 替代（修改 OTEL_EXPORTER_OTLP_ENDPOINT 即可）
-  jaeger:
-    image: jaegertracing/all-in-one:1.55
-    ports:
-      - "16686:16686"    # Jaeger UI
-      - "4317:4317"      # OTLP gRPC receiver / OTLP gRPC 数据接收端口
-    environment:
-      - COLLECTOR_OTLP_ENABLED=true
-
-  # ── Metrics collection / 指标采集 ────────────────────────────────────────────
-  # Prometheus scrapes /metrics from the gateway every 15 seconds.
-  # Access: http://localhost:9090
-  # Prometheus 每 15 秒从 gateway 的 /metrics 接口抓一次指标。
-  # 访问地址：http://localhost:9090
-  #
-  # GCP: replace with Cloud Monitoring (set up an OTel metrics exporter)
-  # GCP 上可用 Cloud Monitoring 替代
-  prometheus:
-    image: prom/prometheus:v2.50.0
-    ports:
-      - "9090:9090"
-    volumes:
-      - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    command:
-      - "--config.file=/etc/prometheus/prometheus.yml"
-
-  # ── Metrics dashboards / 指标看板 ────────────────────────────────────────────
-  # Grafana queries Prometheus and draws live monitoring charts.
-  # Access: http://localhost:3000   login: admin / admin (change in production!)
-  # Grafana 从 Prometheus 查数据，画成实时监控图表。
-  # 访问地址：http://localhost:3000   账号密码：admin / admin（生产环境必须修改！）
-  grafana:
-    image: grafana/grafana:10.3.0
-    ports:
-      - "3000:3000"
-    environment:
-      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_ADMIN_PASSWORD:-admin}
-    depends_on:
-      - prometheus
-
-  # ── Experiment tracking / 实验追踪 ───────────────────────────────────────────
-  # MLflow records every reasoning run's parameters and metrics so you can
-  # compare model versions and detect accuracy regressions over time.
-  # MLflow 记录每次推理实验的参数和指标，用于对比模型版本和监控准确率变化。
-  # Access: http://localhost:5000
-  # 访问地址：http://localhost:5000
-  #
-  # GCP: set --backend-store-uri to a Cloud SQL connection string and
-  #      --default-artifact-root to a GCS URI.
-  # GCP 上：--backend-store-uri 换成 Cloud SQL 连接字符串，
-  #         --default-artifact-root 换成 GCS URI（如 gs://your-bucket/mlflow）
-  mlflow:
-    image: ghcr.io/mlflow/mlflow:v2.11.3
-    command: >
-      mlflow server
-      --host 0.0.0.0
-      --port 5000
-      --backend-store-uri sqlite:///mlflow.db
-      --default-artifact-root s3://${S3_BUCKET:-bvtot-lake}/mlflow-artifacts
-    ports:
-      - "5000:5000"
-    environment:
-      # MinIO acts as S3 for MLflow artifact storage
-      # MinIO 作为 MLflow 的 S3 存储后端
-      - MLFLOW_S3_ENDPOINT_URL=${S3_ENDPOINT:-http://minio:9000}
-      - AWS_ACCESS_KEY_ID=${S3_ACCESS_KEY:?err_s3_key_not_set}
-      - AWS_SECRET_ACCESS_KEY=${S3_SECRET_KEY:?err_s3_secret_not_set}
-    depends_on:
-      - minio
+      - S3_ENDPOINT=${S3_ENDPOINT:-http://host.docker.internal:9000}
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-minioadmin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-minioadmin}

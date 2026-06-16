@@ -15,9 +15,11 @@ services:
   vllm-server:
     image: vllm/vllm-openai:latest
     command: >
-      --model ${VLLM_MODEL:-llava-hf/llava-1.5-7b-hf}
-      --max-model-len 4096
-      --port 8080
+      --model ${VLLM_MODEL:-TinyLlama/TinyLlama-1.1B-Chat-v1.0}
+      --max-model-len 2048
+      --enforce-eager
+      --gpu-memory-utilization 0.7
+      --port 8081
     deploy:
       resources:
         reservations:
@@ -28,7 +30,7 @@ services:
     environment:
       - HUGGING_FACE_HUB_TOKEN=${HF_TOKEN:-}
     ports:
-      - "8080:8080"
+      - "8081:8081"
     volumes:
       - ~/.cache/huggingface:/root/.cache/huggingface
 

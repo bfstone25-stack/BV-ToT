@@ -115,22 +115,27 @@ class RayServeClient:
             return None
 
     async def inference(self, image_id: str, prompt: str) -> Optional[Any]:
-        """
-        调用 Ray Serve 管道生成推理候选答案。
-        Call Ray Serve pipeline to generate a reasoning candidate answer.
-
-        返回一个鸭子类型对象（.text 属性），与 gRPC InferenceResponse 兼容。
-        Returns a duck-typed object with .text, compatible with gRPC InferenceResponse.
-        """
-        data = await self._post("/reason", {
-            "image_id": image_id,
-            "question": prompt,
-        })
-        if data is None:
+        """Call vllm OpenAI-compatible API directly when RAY_SERVE_ENDPOINT points to vllm."""
+        vllm_url = _RAY_SERVE_ENDPOINT.rstrip("/") + "/v1/chat/completions"
+        payload = {
+            "model": os.getenv("VLLM_MODEL", "TinyLlama/TinyLlama-1.1B-Chat-v1.0"),
+            "messages": [{"role": "user", "content": prompt}],
+            "max_tokens": 256,
+            "temperature": 0.7,
+        }
+        try:
+            timeout = aiohttp.ClientTimeout(total=_REQUEST_TIMEOUT_S)
+            async with aiohttp.ClientSession(timeout=timeout) as session:
+                async with session.post(vllm_url, json=payload) as resp:
+                    if resp.status != 200:
+                        logger.error("vllm returned %s", resp.status)
+                        return None
+                    data = await resp.json()
+                    text = data["choices"][0]["message"]["content"]
+                    return _DictResponse(text=text, raw=data)
+        except Exception as exc:
+            logger.error("vllm call failed: %s", exc)
             return None
-        # 包装成与 gRPC protobuf response 鸭子类型兼容的对象
-        # Wrap into duck-typed object compatible with gRPC protobuf response
-        return _DictResponse(text=data.get("answer", ""), raw=data)
 
     async def verify_visual(self, image_id: str, hypothesis: str) -> Optional[Any]:
         """

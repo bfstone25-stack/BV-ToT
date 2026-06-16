@@ -48,6 +48,7 @@ from common.metrics import (
 )
 from common.schemas import CandidateItem, SearchState, ThoughtStep
 from gateway.adapters.grpc_client import GPUClusterClient
+from gateway.adapters.ray_client import get_worker_client
 from gateway.adapters.pii_scrubber import scrub_dict
 from gateway.adapters.redis_store import RedisStore
 
@@ -75,7 +76,7 @@ class BVToTOrchestrator:
     def __init__(self) -> None:
         # gRPC client for communicating with the GPU worker
         # 用于和 GPU worker 通信的 gRPC 客户端
-        self._gpu_client = GPUClusterClient()
+        self._gpu_client = get_worker_client()
         # Redis cache to avoid repeated GPU calls for the same (image, hypothesis)
         # Redis 缓存：避免对同一 (图片, 假设) 组合重复调用 GPU
         self._cache = RedisStore()

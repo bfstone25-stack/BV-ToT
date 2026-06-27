@@ -1,0 +1,8 @@
+
+fastapi==0.115.0
+uvicorn==0.30.6
+pydantic==2.9.2
+redis==5.0.8
+grpcio==1.66.1
+grpcio-tools==1.66.1
+langgraph==0.2.45

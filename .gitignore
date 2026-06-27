@@ -1,0 +1,8 @@
+BV-ToT.zip
+*.pyc
+__pycache__/
+.env
+*.egg-info/
+training/checkpoints/
+data/*.json
+*.log

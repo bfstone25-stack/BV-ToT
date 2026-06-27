@@ -1,0 +1,30 @@
+
+syntax = "proto3";
+package verifier;
+
+service VerifierService {
+  rpc VerifyVisual (VisualRequest) returns (VerificationResponse) {}
+  rpc VerifyCoverage (CoverageRequest) returns (VerificationResponse) {}
+  rpc VerifyLogic (LogicRequest) returns (VerificationResponse) {}
+}
+
+message VisualRequest {
+  string image_id = 1;
+  string hypothesis = 2;
+}
+
+message CoverageRequest {
+  string image_id = 1;
+  string hypothesis = 2;
+}
+
+message LogicRequest {
+  string context = 1;
+  string hypothesis = 2;
+}
+
+message VerificationResponse {
+  bool is_valid = 1;
+  float confidence = 2;
+  string feedback = 3;
+}

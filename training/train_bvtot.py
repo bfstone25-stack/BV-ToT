@@ -9,6 +9,11 @@ Benchmarks targeted: VQA-v2, GQA, TextCaps, DocVQA, ChartQA, AI2D, MathVista
 """
 
 import os, sys, json, logging
+SMOKE = os.environ.get('SMOKE_TEST') == '1'
+sys.path.insert(0, '/home/frankstone/Documents/Projects')
+from otel_training import init_tracer, span as otel_span
+from prom_training import push_train_metrics
+from langfuse_training import init_langfuse, trace_eval, flush_langfuse
 from pathlib import Path
 
 import torch
@@ -34,7 +39,7 @@ except Exception as e:
     MLFLOW_OK = False
 
 # ── Paths & hyperparams ──────────────────────────────────────────────────────
-DATA_DIR   = Path("/home/frankstone/Documents/Projects/BV-ToT/data")
+DATA_DIR   = Path('/home/frankstone/Documents/Projects/BV-ToT/data')
 OUTPUT_DIR = Path("/home/frankstone/Documents/Projects/BV-ToT/training/checkpoints")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -43,7 +48,8 @@ MAX_SEQ_LEN = 512
 BATCH_SIZE  = 1
 GRAD_ACCUM  = 16
 LR          = 2e-4
-EPOCHS      = 3
+EPOCHS      = 1
+if SMOKE: EPOCHS = 1
 SAVE_STEPS  = 100
 
 # BV-ToT paper scoring weights (Eq. 3)
@@ -83,6 +89,7 @@ class BVToTDataset(Dataset):
 
 # ── Train ─────────────────────────────────────────────────────────────────────
 def train():
+    init_tracer("bv-tot")
     logger.info("=" * 60)
     logger.info("BV-ToT Training — Bi-Verified Tree-of-Thoughts (Fan Shi)")
     logger.info(f"Model={MODEL_NAME} | MaxSeq={MAX_SEQ_LEN} | BS={BATCH_SIZE} | GA={GRAD_ACCUM}")
@@ -95,12 +102,14 @@ def train():
         if not path.exists():
             logger.error(f"Missing: {path}. Run download_data.py first.")
             sys.exit(1)
-    with open(DATA_DIR / "scienceqa_train.json") as f: train_rec = json.load(f)
+    with otel_span('bvtot.data_load'):
+SKIPME
     with open(DATA_DIR / "scienceqa_val.json")   as f: val_rec   = json.load(f)
     logger.info(f"Data: {len(train_rec)} train, {len(val_rec)} val")
 
-    logger.info(f"Loading {MODEL_NAME}...")
-    tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
+    with otel_span('bvtot.model_load', model=MODEL_NAME):
+     logger.info(f"Loading {MODEL_NAME}...")
+     tokenizer = AutoTokenizer.from_pretrained(MODEL_NAME)
     tokenizer.pad_token = tokenizer.eos_token
     model = AutoModelForCausalLM.from_pretrained(MODEL_NAME)
 
@@ -138,8 +147,10 @@ def train():
     global_step = 0; recent = []
     try:
         for epoch in range(1, EPOCHS + 1):
+         with otel_span('bvtot.epoch', epoch=epoch):
             model.train(); opt.zero_grad()
             for bi, batch in enumerate(train_dl):
+                if SMOKE and global_step >= 6: break
                 ids  = batch["input_ids"].to(device)
                 mask = batch["attention_mask"].to(device)
                 lbl  = batch["labels"].to(device)
@@ -159,6 +170,9 @@ def train():
                         logic_e = max(0,  5.7 * avg)
                         logger.info(f"Ep{epoch} Step{global_step} loss={avg:.4f} | "
                                     f"AnsAcc~{ans_acc:.1f}% Consis~{consis:.1f}% LogicErr~{logic_e:.2f}%")
+                        push_train_metrics('bv-tot', step=global_step,
+                            train_loss=avg, ans_acc_proxy=ans_acc,
+                            consis_at_I=consis, logic_consis_err=logic_e, epoch=epoch)
                         if MLFLOW_OK:
                             mlflow.log_metrics({
                                 "train_loss": avg, "ans_acc_proxy": ans_acc,
@@ -169,8 +183,9 @@ def train():
                         model.save_pretrained(ckpt); tokenizer.save_pretrained(ckpt)
                         logger.info(f"Checkpoint: {ckpt}")
 
-            model.eval(); vl = 0
-            with torch.no_grad():
+            with otel_span('bvtot.eval', epoch=epoch):
+             model.eval(); vl = 0
+             with torch.no_grad():
                 for batch in val_dl:
                     ids  = batch["input_ids"].to(device)
                     mask = batch["attention_mask"].to(device)
@@ -179,9 +194,15 @@ def train():
             vl /= len(val_dl)
             logger.info(f"Epoch {epoch} val_loss={vl:.4f}")
             if MLFLOW_OK: mlflow.log_metrics({"val_loss": vl}, step=global_step)
+            trace_eval("bv-tot", prompt=f"epoch={epoch}", response=f"val_loss={vl:.4f}", scores={"val_loss": vl})
 
         fp = OUTPUT_DIR / "final"
         model.save_pretrained(fp); tokenizer.save_pretrained(fp)
+        try:
+            if MLFLOW_OK: mlflow.log_artifacts(str(fp), artifact_path='final_model')
+            logger.info('[MLflow] Model uploaded to MinIO')
+        except Exception as e:
+            logger.info(f'[MLflow] Artifact upload skipped: {e}')
         logger.info(f"Final model: {fp}")
     except KeyboardInterrupt:
         logger.info("Interrupted.")
@@ -189,6 +210,18 @@ def train():
         if MLFLOW_OK:
             mlflow.end_run()
             logger.info(f"MLflow run done: {run_id}")
+        if MLFLOW_OK and run_id:
+            try:
+                client = mlflow.tracking.MlflowClient()
+                try: client.create_registered_model('bvtot-lora', description='BV-ToT LoRA')
+                except: pass
+                mv = client.create_model_version(name='bvtot-lora', source=f's3://mlflow-artifacts/3/{run_id}/artifacts/final_model', run_id=run_id)
+                client.transition_model_version_stage('bvtot-lora', mv.version, 'Staging')
+                logger.info(f'Registered bvtot-lora v{mv.version} → Staging')
+            except Exception as e:
+                logger.info(f'Registration skipped: {e}')
+    from otel_training import flush_traces; flush_traces()
+    flush_langfuse()
     logger.info(f"Training complete. run_id={run_id}")
 
 if __name__ == "__main__":

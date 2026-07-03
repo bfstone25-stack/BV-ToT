@@ -150,7 +150,7 @@ SKIPME
          with otel_span('bvtot.epoch', epoch=epoch):
             model.train(); opt.zero_grad()
             for bi, batch in enumerate(train_dl):
-                if SMOKE and global_step >= 6: break
+                if global_step >= (6 if SMOKE else 150): break
                 ids  = batch["input_ids"].to(device)
                 mask = batch["attention_mask"].to(device)
                 lbl  = batch["labels"].to(device)
